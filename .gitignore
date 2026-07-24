@@ -2,3 +2,15 @@
 .env.local
 
 node_modules
+
+# Next.js build output
+.next
+out
+
+# Prisma generated client
+/generated
+
+# misc
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
