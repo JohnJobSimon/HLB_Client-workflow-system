@@ -1,7 +1,7 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Prisma schema for the Client Workflow & Progress Tracking System.
+// Data model mirrors client-workflow-system-brief.md section 4.
+// RLS (row-level security) is enforced in Postgres via SQL migrations,
+// not here — Prisma only defines shape, not access control.
 
 generator client {
   provider = "prisma-client"
@@ -9,7 +9,173 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("postgresql://postgres.qvycziyswnqpjkmugyad:***REMOVED-ROTATED-CREDENTIAL***@aws-1-ap-south-1.pooler.supabase.com:5432/postgres")
-  directUrl = env("postgresql://postgres:***REMOVED-ROTATED-CREDENTIAL***@db.qvycziyswnqpjkmugyad.supabase.co:5432/postgres")
+  provider = "postgresql"
+}
+
+enum Role {
+  employee
+  supervisor
+  manager
+}
+
+enum AssignmentStatus {
+  active
+  on_hold
+  completed
+}
+
+enum Priority {
+  normal
+  urgent
+}
+
+enum StageStatus {
+  pending
+  in_progress
+  completed
+}
+
+enum DocumentStatus {
+  missing
+  requested
+  received
+  under_review
+}
+
+model Division {
+  id    String @id @default(uuid())
+  name  String @unique
+
+  users   User[]
+  clients Client[]
+
+  createdAt DateTime @default(now())
+
+  @@map("divisions")
+}
+
+// Mirrors a row in Supabase's auth.users table (id is shared with auth.uid()).
+// This table is not the source of truth for authentication — it only carries
+// the profile fields (role, division) that RLS policies key off of.
+model User {
+  // Matches auth.users.id (Supabase Auth) exactly — never auto-generated here.
+  // Row is inserted by a DB trigger on auth.users insert (see RLS migration).
+  id         String @id
+  email      String @unique
+  name       String
+  role       Role
+  divisionId String @map("division_id")
+
+  division    Division     @relation(fields: [divisionId], references: [id])
+  assignments Assignment[]
+
+  createdAt DateTime @default(now())
+
+  @@index([divisionId])
+  @@map("users")
+}
+
+model Client {
+  id                String  @id @default(uuid())
+  name              String
+  divisionId        String  @map("division_id")
+  trn               String? // Tax Registration Number
+  contactName       String? @map("contact_name")
+  contactEmail      String? @map("contact_email")
+  contactPhone      String? @map("contact_phone")
+  onboardingApproved Boolean @default(false) @map("onboarding_approved")
+
+  division    Division     @relation(fields: [divisionId], references: [id])
+  assignments Assignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([divisionId])
+  @@map("clients")
+}
+
+// Catalog of service types (Accounting, VAT, Corporate Tax, ESR, Company Formation, ...).
+// Each service owns a fixed, ordered stage template used to generate an
+// assignment's stages at creation time (see StageTemplate).
+model Service {
+  id   String @id @default(uuid())
+  name String @unique
+
+  stageTemplates StageTemplate[]
+  assignments    Assignment[]
+
+  createdAt DateTime @default(now())
+
+  @@map("services")
+}
+
+// The fixed stage list for a service, e.g. Accounting: Data Entry -> Review -> MIS.
+// Out of scope brief item: these are hardcoded/seeded, not user-editable in Stage 1.
+model StageTemplate {
+  id        String @id @default(uuid())
+  serviceId String @map("service_id")
+  name      String
+  order     Int
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, order])
+  @@map("stage_templates")
+}
+
+model Assignment {
+  id         String           @id @default(uuid())
+  clientId   String           @map("client_id")
+  serviceId  String           @map("service_id")
+  employeeId String           @map("employee_id")
+  dueDate    DateTime?        @map("due_date")
+  priority   Priority         @default(normal)
+  status     AssignmentStatus @default(active)
+
+  client   Client   @relation(fields: [clientId], references: [id])
+  service  Service  @relation(fields: [serviceId], references: [id])
+  employee User     @relation(fields: [employeeId], references: [id])
+
+  stages    Stage[]
+  documents Document[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([employeeId])
+  @@map("assignments")
+}
+
+// Auto-generated from the service's StageTemplate when an assignment is created.
+// Progress % is derived (completed / total) — never stored, never entered manually.
+model Stage {
+  id           String      @id @default(uuid())
+  assignmentId String      @map("assignment_id")
+  name         String
+  order        Int
+  status       StageStatus @default(pending)
+  completedAt  DateTime?   @map("completed_at")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, order])
+  @@map("stages")
+}
+
+model Document {
+  id           String         @id @default(uuid())
+  assignmentId String         @map("assignment_id")
+  name         String
+  status       DocumentStatus @default(missing)
+  fileUrl      String?        @map("file_url")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assignmentId])
+  @@map("documents")
 }
