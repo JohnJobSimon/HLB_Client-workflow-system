@@ -1,8 +1,18 @@
-import Link from "next/link";
+// New assignment form. Creating one also generates its stages from the
+// service's fixed template — see createAssignment.
 import { notFound } from "next/navigation";
 import { withAuth } from "@/lib/current-user";
 import { createAssignment } from "../actions";
-import { Button, Card, CardHeader, Field, inputClass } from "@/components/ui";
+import {
+  Alert,
+  BackLink,
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  PageHeader,
+  inputClass,
+} from "@/components/ui";
 
 export default async function NewAssignmentPage({
   searchParams,
@@ -30,20 +40,28 @@ export default async function NewAssignmentPage({
   }
 
   return (
-    <>
-      <Link href={`/clients/${clientId}`} className="text-sm text-slate-500 hover:text-slate-900">
-        ← {client.name}
-      </Link>
-      <h1 className="mt-2 mb-5 text-lg font-semibold text-slate-900">New assignment</h1>
+    <div className="mx-auto max-w-2xl">
+      <div className="mb-3">
+        <BackLink href={`/clients/${clientId}`}>{client.name}</BackLink>
+      </div>
 
-      {error && (
-        <p className="mb-5 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
-          {error}
-        </p>
+      <PageHeader
+        title="New assignment"
+        description={`For ${client.name}. Stages are created automatically from the service's template.`}
+      />
+
+      {/* The onboarding gate is not enforced here — the brief makes it an
+          approval step, not a hard block — but a manager should see it. */}
+      {!client.onboardingApproved && (
+        <Alert tone="warning">
+          This client&rsquo;s onboarding is not approved yet — work should not begin.
+        </Alert>
       )}
 
+      {error && <Alert>{error}</Alert>}
+
       <Card>
-        <CardHeader title={`For ${client.name}`} />
+        <CardHeader title="Assignment details" />
         <form action={createAssignment} className="grid gap-4 p-5 sm:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <Field label="Service">
@@ -78,6 +96,6 @@ export default async function NewAssignmentPage({
           </div>
         </form>
       </Card>
-    </>
+    </div>
   );
 }

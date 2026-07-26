@@ -9,17 +9,27 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Prisma, User } from "../../generated/prisma/client";
 import { createClient } from "@/lib/supabase/server";
-import { USER_ID_HEADER } from "@/lib/supabase/middleware";
+import {
+  USER_ID_HEADER,
+  USER_SIG_HEADER,
+  isForwardedIdTrustworthy,
+} from "@/lib/auth-forward";
 import { withRLS } from "@/lib/db";
 
 // The proxy has already validated the session and forwarded the user id, which
-// saves a second round trip to Supabase Auth. It strips any client-supplied
-// value first, so the header is trustworthy. The getUser() fallback covers
-// routes the proxy matcher does not run on.
+// saves a second round trip to Supabase Auth (~300ms).
+//
+// That header is only a fast path, never the source of truth: a header is a
+// string anyone can send, so it is accepted only when it carries the proxy's
+// HMAC signature. Absent, unsigned or mis-signed — a route the proxy matcher
+// skips, a forged request, a missing AUTH_FORWARD_SECRET — and we fall through
+// to the real Supabase Auth check below.
 export const getAuthUserId = cache(async (): Promise<string> => {
-  const forwarded = (await headers()).get(USER_ID_HEADER);
-  if (forwarded) {
-    return forwarded;
+  const requestHeaders = await headers();
+  const forwarded = requestHeaders.get(USER_ID_HEADER);
+
+  if (await isForwardedIdTrustworthy(forwarded, requestHeaders.get(USER_SIG_HEADER))) {
+    return forwarded!;
   }
 
   const supabase = await createClient();

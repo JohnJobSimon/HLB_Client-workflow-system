@@ -1,31 +1,59 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { documentNameSchema, documentStatusSchema } from "@/lib/validation/document";
+import {
+  documentSchema,
+  documentStatusUpdateSchema,
+  documentUploadSchema,
+} from "@/lib/validation/document";
 import { withAuth } from "@/lib/current-user";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { failWith, runAction } from "@/lib/actions";
+import { logWarn } from "@/lib/logger";
 
 export async function addDocument(assignmentId: string, formData: FormData) {
-  const parsed = documentNameSchema.safeParse({ name: formData.get("name") });
+  const returnTo = `/assignments/${assignmentId}`;
+
+  const parsed = documentSchema.safeParse({ assignmentId, name: formData.get("name") });
   if (!parsed.success) {
-    redirect(`/assignments/${assignmentId}?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+    failWith(returnTo, parsed.error.issues[0].message);
   }
 
-  await withAuth((tx) => tx.document.create({ data: { assignmentId, name: parsed.data.name } }));
+  await runAction({ name: "addDocument", returnTo }, () =>
+    withAuth((tx) =>
+      tx.document.create({
+        data: { assignmentId: parsed.data.assignmentId, name: parsed.data.name },
+      }),
+    ),
+  );
 
-  revalidatePath(`/assignments/${assignmentId}`);
+  revalidatePath(returnTo);
+  revalidatePath("/management");
 }
 
-export async function updateDocumentStatus(documentId: string, status: FormDataEntryValue | null) {
-  const parsed = documentStatusSchema.safeParse(status);
-  if (!parsed.success) return;
+export async function updateDocumentStatus(
+  assignmentId: string,
+  documentId: string,
+  status: FormDataEntryValue | null,
+) {
+  const returnTo = `/assignments/${assignmentId}`;
 
-  const document = await withAuth((tx) =>
-    tx.document.update({ where: { id: documentId }, data: { status: parsed.data } }),
+  const parsed = documentStatusUpdateSchema.safeParse({ documentId, status });
+  if (!parsed.success) {
+    failWith(returnTo, parsed.error.issues[0].message);
+  }
+
+  const document = await runAction({ name: "updateDocumentStatus", returnTo }, () =>
+    withAuth((tx) =>
+      tx.document.update({
+        where: { id: parsed.data.documentId },
+        data: { status: parsed.data.status },
+      }),
+    ),
   );
 
   revalidatePath(`/assignments/${document.assignmentId}`);
+  revalidatePath("/management");
 }
 
 // Uploads go through the Storage API with the user's own session (not the
@@ -37,29 +65,46 @@ export async function uploadDocumentFile(
   documentId: string,
   formData: FormData,
 ) {
-  const file = formData.get("file");
+  const returnTo = `/assignments/${assignmentId}`;
 
-  if (!(file instanceof File) || file.size === 0) {
-    redirect(`/assignments/${assignmentId}?error=${encodeURIComponent("Choose a file to upload")}`);
+  const parsed = documentUploadSchema.safeParse({
+    assignmentId,
+    documentId,
+    file: formData.get("file"),
+  });
+  if (!parsed.success) {
+    failWith(returnTo, parsed.error.issues[0].message);
   }
 
+  const { file } = parsed.data;
   const supabase = await createSupabaseClient();
-  const path = `${assignmentId}/${documentId}-${file.name}`;
+  const path = `${parsed.data.assignmentId}/${parsed.data.documentId}-${file.name}`;
 
   const { error: uploadError } = await supabase.storage.from("documents").upload(path, file, {
     upsert: true,
   });
 
+  // Expected enough to be worth its own branch — most often Storage RLS
+  // refusing a user who cannot see this assignment. Logged, then reported in
+  // Storage's own words, which are safe to show and actually actionable.
   if (uploadError) {
-    redirect(`/assignments/${assignmentId}?error=${encodeURIComponent(uploadError.message)}`);
+    logWarn("Document upload rejected by Storage", {
+      assignmentId: parsed.data.assignmentId,
+      documentId: parsed.data.documentId,
+      error: uploadError.message,
+    });
+    failWith(returnTo, uploadError.message);
   }
 
-  await withAuth((tx) =>
-    tx.document.update({
-      where: { id: documentId },
-      data: { fileUrl: path, status: "received" },
-    }),
+  await runAction({ name: "uploadDocumentFile", returnTo }, () =>
+    withAuth((tx) =>
+      tx.document.update({
+        where: { id: parsed.data.documentId },
+        data: { fileUrl: path, status: "received" },
+      }),
+    ),
   );
 
-  revalidatePath(`/assignments/${assignmentId}`);
+  revalidatePath(returnTo);
+  revalidatePath("/management");
 }
