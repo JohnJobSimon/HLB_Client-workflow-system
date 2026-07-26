@@ -1,27 +1,51 @@
 // Generates a short-lived signed URL for a document's file and redirects to
 // it. The Prisma lookup runs through withRLS so a document the caller can't
 // see (per the documents RLS policies) 404s before we ever touch Storage.
+import { z } from "zod";
 import { NextResponse } from "next/server";
+import { unstable_rethrow } from "next/navigation";
 import { withAuth } from "@/lib/current-user";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { logError } from "@/lib/logger";
+
+const documentIdSchema = z.uuid();
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const document = await withAuth((tx) => tx.document.findUnique({ where: { id } }));
-
-  if (!document || !document.fileUrl) {
+  // A non-uuid can only be a hand-typed or tampered URL. Answering 404 rather
+  // than letting Prisma throw keeps it indistinguishable from a document the
+  // caller simply is not allowed to see.
+  const parsed = documentIdSchema.safeParse(id);
+  if (!parsed.success) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const supabase = await createSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from("documents")
-    .createSignedUrl(document.fileUrl, 60);
+  try {
+    const document = await withAuth((tx) => tx.document.findUnique({ where: { id: parsed.data } }));
 
-  if (error || !data) {
-    return NextResponse.json({ error: error?.message ?? "Could not sign URL" }, { status: 500 });
+    if (!document || !document.fileUrl) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+
+    const supabase = await createSupabaseClient();
+    const { data, error } = await supabase.storage
+      .from("documents")
+      .createSignedUrl(document.fileUrl, 60);
+
+    if (error || !data) {
+      logError("Could not sign document URL", error, { documentId: parsed.data });
+      return NextResponse.json({ error: "Could not prepare the download" }, { status: 500 });
+    }
+
+    return NextResponse.redirect(data.signedUrl);
+  } catch (error) {
+    // getAuthUserId() redirects to /login by throwing when there is no session.
+    // Without this rethrow the catch below turned that into a 500, so an
+    // unauthenticated download looked like a server fault instead of a sign-in
+    // prompt.
+    unstable_rethrow(error);
+    logError("Document download failed", error, { documentId: parsed.data });
+    return NextResponse.json({ error: "Could not prepare the download" }, { status: 500 });
   }
-
-  return NextResponse.redirect(data.signedUrl);
 }

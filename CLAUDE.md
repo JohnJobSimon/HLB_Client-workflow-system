@@ -44,11 +44,17 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     for tables created outside the dashboard)
   - Accounting service seeded with its 3-stage template (Data Entry, Review, MIS)
   - Basic client CRUD: list + search, create, view/edit, onboarding approval
-  - **Known issue, not yet fixed:** the Supabase DB password was committed in
+  - **Resolved 2026-07-26:** the Supabase DB password had been committed in
     plaintext in an earlier commit (`prisma/schema.prisma`) and pushed to
-    GitHub. Needs rotation and a decision on scrubbing git history — see
-    chat for details. Proceeding with Stage 2 was explicitly approved with
-    this left outstanding.
+    GitHub. Rotated in the Supabase dashboard and updated in all four local
+    connection strings (`DATABASE_URL` + `DIRECT_URL` in both `.env` and
+    `.env.local`); both verified connecting. The leaked credential is now
+    dead. **No git history scrub** — the repository is private and the
+    credential is worthless, so a force-push rewriting three merged PRs was
+    not worth the disruption. `schema.prisma` no longer hardcodes a URL
+    (Prisma reads it from the environment via `prisma.config.ts`), and both
+    env files are gitignored and untracked, so the leak path is closed at
+    source.
 - [x] Stage 2: Core Workflow (2026-07-25)
   - Assignment creation (manager/supervisor only, RLS-enforced) auto-generates
     Stage rows from the service's StageTemplate in one transaction. Needed a
@@ -72,8 +78,8 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     assignment, advanced a stage, watched progress % update, added a
     document, and confirmed the Storage upload/signed-URL/anon-denied path
     with a script hitting the same code path as the app.
-  - **Still outstanding from Stage 1:** DB password rotation / git history
-    scrub not yet done.
+  - **(Was outstanding from Stage 1: DB password rotation — done 2026-07-26,
+    see Stage 1 entry.)**
 - [x] Stage 2 follow-up: UI pass + performance (2026-07-25)
   Prompted by feedback that pages looked rough and every navigation was slow.
   - **Fixed a node-postgres deprecation warning** that showed as a console
@@ -119,4 +125,209 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
   - **Known issue:** `npx eslint` crashes with a circular-structure error from
     `eslint-config-next` + ESLint 9 flat config. `next build` type-checks
     fine; the lint setup needs untangling.
-- [ ] Stage 3: Management View & Hardening
+- [x] Stage 3: Management View & Hardening (2026-07-26) — code complete,
+      Vercel deploy still to be done by hand (see below)
+  - **Management view** at `/management` (nav link shown to managers/
+    supervisors only; the page itself 404s for employees). Five headline
+    counts, the overdue list, outstanding documents, and workload per employee.
+    It is one SQL statement in `findDivisionOverview()` — five separate
+    queries would have been five ~60ms round trips on a page that gets
+    checked several times a day. No division filter appears in that SQL on
+    purpose: RLS already scopes every table involved, and repeating the rule
+    in a second place is how the two drift apart. Workload LEFT JOINs from
+    `users` so an employee with nothing on their plate still shows up.
+  - **Priority and urgency surfaced consistently.** Added `dueDateInfo()`
+    (`src/lib/due-date.ts`) — overdue / due within 7 days / scheduled, compared
+    at day granularity so a deadline is not "overdue" at 18:00 on the day it
+    is due. `DueDate` and `PriorityBadge` render it identically on the
+    dashboard, client detail, assignment detail and management views.
+  - **Zod on every input, not just the obvious ones.** Stage status updates
+    were previously a bare TypeScript cast; document status/upload, and the
+    ids bound into server actions, were unchecked. Uploads now have a 25 MB
+    limit with a readable message, due dates must be real `YYYY-MM-DD`, and
+    the document download route validates its uuid before touching Prisma.
+  - **Error handling and logging.** `runAction()` (`src/lib/actions.ts`) wraps
+    every action: framework control-flow throws (`redirect`/`notFound`) are
+    rethrown via `unstable_rethrow`, anything else is logged in full and shown
+    to the user as one generic sentence — Postgres errors name tables, columns
+    and policies, and that detail belongs in the log. Added `error.tsx`,
+    `not-found.tsx`, `global-error.tsx`, and `instrumentation.ts`'s
+    `onRequestError` so every uncaught server error lands in Vercel's log as
+    single-line JSON with the route attached. Failed sign-ins are logged too.
+  - **Verified** against the real database: created a throwaway overdue,
+    urgent assignment with an outstanding document, confirmed every count,
+    list and workload row came back correct and that `dueDate` arrives as a
+    real `Date` (json_agg returns timestamps as strings), then deleted it.
+    `next build` type-checks clean. Only one user exists in the dev database,
+    so the cross-user RLS scoping of this query could not be re-demonstrated
+    here — it relies on the same policies verified for the raw-SQL path in
+    the Stage 2 follow-up.
+  - **Not done, needs a person:** the Vercel deploy and the smoke test with
+    real client records. README now documents the env vars, the region choice
+    (`bom1` for a Supabase project in `ap-south-1`) and the
+    `prisma migrate deploy` step.
+  - **Deployment note:** local `DATABASE_URL` points at the *session* pooler
+    (`...pooler.supabase.com:5432`), which is what has always worked here and
+    was left alone during the rotation. For Vercel, use the **transaction**
+    pooler (port `6543`) instead — serverless functions open many short-lived
+    connections, which is exactly what that port is for. Verify one page
+    render against it before trusting it, since it changes pooling mode.
+- [x] Stage 3 follow-up: navigation fix + UI pass (2026-07-26)
+  Prompted by feedback that the header always looked like it was on a page
+  called "Client Workflow", and that nav links never highlighted.
+  - **The nav bug.** The wordmark was a permanently-bold `<span>` sitting in
+    the same row as the links, and no link had an active state — so the only
+    bold thing up there was the one thing that was never a page. The wordmark
+    is now a brand (logo mark, links to `/dashboard` as a home link does) and
+    `src/components/NavLinks.tsx` highlights the current section using
+    `usePathname()`, with `/clients/abc` keeping "Clients" lit. It is a client
+    island only because knowing the current path requires one; the layout
+    stays a Server Component.
+  - **The panel in the corner was Next.js's dev-tools overlay**, not part of
+    the app — its light/dark setting themes that panel only, which is why the
+    site stayed light. Turned off via `devIndicators: false` in
+    `next.config.ts` (set it back to `true` for route/bundler diagnostics).
+  - **`color-scheme: light`** added to `globals.css`. The app is deliberately
+    light-only, but without this declaration a user whose OS is in dark mode
+    gets browser-restyled `<select>`s, date pickers and scrollbars — dark grey
+    controls on white cards. This was a real latent bug, not cosmetic.
+  - **UI pass.** Indigo accent for primary actions, active nav and in-progress
+    bars; emerald reserved for completion. New shared primitives so no page
+    hand-rolls a card, banner or status colour again: `PageHeader`, `Alert`,
+    `LinkButton`, `BackLink`, `Avatar`, `rowClass`. Header is sticky with the
+    signed-in user shown as an avatar + role, and the nav drops to its own row
+    on narrow screens. Container widened to `max-w-6xl` for the management
+    table. Zero counts in the workload table and the stat tiles now recede
+    instead of showing red — a zero is never the thing to chase.
+  - Verified: `next build` clean, login page rendered in-browser. The
+    signed-in pages were not clicked through here (that needs credentials).
+- [x] Security & correctness audit — four items (2026-07-26)
+  Requested before any new feature work. Each was investigated first and only
+  then changed; two were real bugs, one was already correct, one had never
+  actually been demonstrated.
+
+  1. **Impersonation via `x-authenticated-user-id` — REAL, fixed.**
+     `getAuthUserId()` returned the forwarded header with no validation. The
+     fallback to `supabase.auth.getUser()` covered only the *absent* case;
+     there was no way to distinguish a proxy-stamped header from one a client
+     sent. Not exploitable under the shipped matcher (the proxy deletes inbound
+     copies), but the whole guarantee lived in one line of another file.
+     Demonstrated: swapping in the widely copy-pasted matcher that excludes
+     `api`, a forged header with **no cookie** authenticated as any user
+     (404 for a real victim id vs 500 for a random one — proof the header alone
+     decided identity).
+     Fix: new `src/lib/auth-forward.ts` signs the id with HMAC-SHA256 (Web
+     Crypto, so it works in both the Edge proxy and the Node page runtime); the
+     proxy stamps id + signature, `getAuthUserId()` accepts the header only on a
+     constant-time signature match and otherwise falls through to the real Auth
+     check. Fails closed when `AUTH_FORWARD_SECRET` is unset. Re-tested with the
+     dangerous matcher: unsigned and mis-signed headers now redirect to /login,
+     while a correctly signed one still works, so Stage 2's ~300ms saving is
+     intact. **`AUTH_FORWARD_SECRET` must be set in Vercel** (any 32-byte random
+     value; without it the app is correct but pays the Auth call every render).
+     Caveats recorded: the signature proves "something holding the secret signed
+     this id", not "this session is live", and it does not expire — acceptable
+     only because these are request headers travelling proxy→page inside the
+     server and never appear on a response.
+     Also fixed while testing: the document download route's `catch` swallowed
+     the `NEXT_REDIRECT` thrown by `redirect("/login")`, so an unauthenticated
+     download returned 500 instead of redirecting. Added `unstable_rethrow`,
+     matching what `runAction` already did.
+
+  2. **`set_config` locality — already correct, now proven.**
+     Both calls in `src/lib/db.ts` pass `true` as the third argument
+     (`is_local`), and that is the only `set_config` in the codebase; no stray
+     `SET ROLE`/`SET LOCAL` anywhere. No change made.
+     `scripts/check-rls-locality.ts` proves it against the real database rather
+     than by reading the argument: it runs the **broken** variant
+     (`is_local = false`) on a single `pg` Client — one guaranteed physical
+     connection — and shows the claims surviving COMMIT and visible to the next
+     statement, then shows the real `withRLS()` leaving `role=postgres` and
+     empty claims. Two things make it diagnostic: it uses one Client rather than
+     the Prisma pool (a pooled version could pass while the bug is present), and
+     it asserts the control case *does* leak, so it can never quietly pass by
+     proving nothing.
+
+  3. **Timezone handling in `src/lib/due-date.ts` — REAL, fixed.**
+     `startOfDay()` used `getFullYear/getMonth/getDate`, which are server-local,
+     while due dates are written as `new Date("YYYY-MM-DD")` — parsed as UTC
+     midnight per spec — into a `timestamp` column with no zone. The comparison
+     therefore mixed two clocks, and which clock depended on where it ran:
+     correct on a laptop set to Asia/Dubai, wrong on Vercel (UTC). Worst
+     possible shape — invisible in dev, wrong in production.
+     Actual symptom, contrary to first guess: everything read one day *less*
+     late for the first four hours of each Gulf day. On its due date an
+     assignment showed "Due in 1 day"; the morning after it was due it still
+     showed "Due today".
+     Fix: the due date is read in **UTC** (its stored instant *is* the intended
+     calendar day at UTC midnight) and "today" in **Asia/Dubai**, both via
+     `Intl.DateTimeFormat` with `en-CA`, then compared as epoch day numbers via
+     `Date.UTC` so no local or DST offset can enter. Display also moved off
+     `toLocaleDateString()` (server locale *and* zone — the same bug, quieter)
+     to `Intl` pinned to UTC in en-GB, e.g. "26 Jul 2026"; `-1 day` now reads
+     "Due tomorrow".
+     `scripts/check-due-dates.ts` sweeps all 24 hours of a Dubai day asserting a
+     due-today date is never overdue, and that it flips at exactly Dubai
+     midnight. Run it under both `TZ=UTC` and `TZ=Asia/Dubai` — it passes under
+     both, and under UTC reports the legacy algorithm disagreeing on exactly
+     4 of 24 hours, which is the bug quantified.
+
+  4. **Multi-user RLS — demonstrated for the first time.**
+     Until now RLS had only ever been exercised against a single user, so
+     "employees see only their own work" had never been observed failing for the
+     right reason. `prisma/seed-rls-test-users.ts` (idempotent, rotates
+     passwords) creates Employee A (div 1, owns a client + assignment + an
+     uploaded document), Employee B (div 1, no assignment to A's client) and
+     Employee C (div 2). B is the case worth having: same division, still sees
+     nothing — `employee_has_assignment_for_client()` doing its job, since "can
+     see the division" and "can see this client" are easy to conflate.
+     `scripts/check-rls-multi-user.ts` checks two layers, which can fail
+     independently: the policies via `withRLS()`, and the running app via real
+     `signInWithPassword` sessions. All pass — B and C get null at the database
+     and 404 on `/clients/<A's>`, `/assignments/<A's>` and the download route,
+     and all three employees get 404 on `/management`.
+     Two deliberate controls, without which the result would be worthless:
+     `/dashboard` returns 200 for all three (proves the session works and the
+     404s are the policy, not a broken page), and A gets **307 to a signed URL**
+     on the download route (the seed uploads a real file through A's own
+     session, so `file_url` is populated — otherwise the route would 404 for
+     everyone and the test would pass for entirely the wrong reason).
+
+  - **Bug found by item 4: "Replace file" was broken for every user — fixed.**
+     The original documents_storage migration created select/insert/delete
+     policies but **no update**, while `uploadDocumentFile()` calls
+     `upload(..., { upsert: true })` — and an upsert over an existing object is
+     an UPDATE on `storage.objects`. First upload worked, every replacement
+     failed with the raw "new row violates row-level security policy" in the red
+     banner. Unnoticed because nobody had uploaded twice to the same document.
+     Migration `20260726120000_documents_storage_update_policy` adds the UPDATE
+     policy with the same predicate as the other three, and both USING and WITH
+     CHECK (USING alone would let a caller move an object they can see into a
+     folder they cannot).
+     `scripts/check-document-replace.ts` verifies end to end as A: first upload
+     succeeds, second upload to the same path now succeeds, content reads back
+     as the new version, exactly one object remains, and Employee B still cannot
+     overwrite a file under A's assignment (the new policy widened nothing).
+  - **Known, reported not fixed:** the Storage object path embeds the original
+     filename (`<assignment_id>/<document_id>-<file name>`), so replacing a file
+     with one of a *different* name writes a new object and leaves the previous
+     one behind. `file_url` points at the new file, so the app is correct; the
+     old object is orphaned and storage grows. Not a security issue — both
+     objects sit under the same assignment folder and carry identical access
+     rules. Fix would be to delete the old `file_url` object after a successful
+     upload, or drop the filename from the path.
+  - **Pre-production checklist (do before the firm's real data goes in):**
+     1. Delete the three RLS test auth users (`rls-a@test.local`,
+        `rls-b@test.local`, `rls-c@test.local`), both `RLS Test Division 1/2`
+        rows, and the client "RLS Test Client (A)" — the cascade takes its
+        assignment, stages and document with it. Kept deliberately until then.
+     2. Set `AUTH_FORWARD_SECRET` in Vercel (see item 1).
+     3. Re-run `scripts/check-rls-locality.ts` and `scripts/check-due-dates.ts`
+        once the Vercel deploy switches to the **transaction pooler (port
+        6543)**. Local dev is still on the **session pooler (5432)**, as logged
+        under Stage 3. The locality check especially: it was proven against a
+        connection that maps 1:1 to a backend, and PgBouncer's transaction mode
+        recycles backends at each COMMIT. The expected result is unchanged
+        (transaction mode makes leaking harder, not easier), but it costs
+        seconds to confirm rather than assume. `check-due-dates.ts` matters
+        because Vercel runs UTC — run it there with `TZ` unset.

@@ -1,3 +1,6 @@
+// Client detail: the record itself, its onboarding gate, and every assignment
+// held against it. Managers/supervisors can edit; employees see the same page
+// read-only (the form fields disable, and RLS refuses the write regardless).
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withAuth, canManage } from "@/lib/current-user";
@@ -5,14 +8,20 @@ import { findAssignmentsForClient } from "@/lib/queries";
 import { progressFromCounts } from "@/lib/progress";
 import { updateClient, approveOnboarding } from "../actions";
 import {
-  Badge,
+  Alert,
+  BackLink,
   Button,
   Card,
   CardHeader,
+  DueDate,
   EmptyState,
   Field,
+  LinkButton,
+  PageHeader,
+  PriorityBadge,
   ProgressBar,
   inputClass,
+  rowClass,
 } from "@/components/ui";
 
 export default async function ClientDetailPage({
@@ -28,7 +37,7 @@ export default async function ClientDetailPage({
   // Sequential, not Promise.all: a transaction is a single connection.
   const { client, assignments, divisions, user } = await withAuth(async (tx, user) => ({
     user,
-    client: await tx.client.findUnique({ where: { id } }),
+    client: await tx.client.findUnique({ where: { id }, include: { division: true } }),
     assignments: await findAssignmentsForClient(tx, id),
     divisions: await tx.division.findMany({ orderBy: { name: "asc" } }),
   }));
@@ -43,35 +52,59 @@ export default async function ClientDetailPage({
 
   return (
     <>
-      <Link href="/clients" className="text-sm text-slate-500 hover:text-slate-900">
-        ← Clients
-      </Link>
-      <h1 className="mt-2 mb-5 text-lg font-semibold text-slate-900">{client.name}</h1>
+      <div className="mb-3">
+        <BackLink href="/clients">Clients</BackLink>
+      </div>
+
+      <PageHeader
+        title={client.name}
+        description={
+          <>
+            {client.division.name}
+            {client.trn ? ` · TRN ${client.trn}` : ""} ·{" "}
+            {assignments.length === 1 ? "1 assignment" : `${assignments.length} assignments`}
+          </>
+        }
+        action={
+          canEdit ? (
+            <LinkButton href={`/assignments/new?clientId=${client.id}`}>New assignment</LinkButton>
+          ) : undefined
+        }
+      />
 
       {!client.onboardingApproved && (
-        <div className="mb-5 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span>Onboarding is not yet approved — work should not begin.</span>
-          {canEdit && (
-            <form action={approveOnboardingWithId}>
-              <button type="submit" className="font-medium underline hover:no-underline">
-                Approve onboarding
-              </button>
-            </form>
-          )}
-        </div>
+        <Alert
+          tone="warning"
+          action={
+            canEdit ? (
+              <form action={approveOnboardingWithId}>
+                <Button type="submit" variant="secondary">
+                  Approve onboarding
+                </Button>
+              </form>
+            ) : undefined
+          }
+        >
+          Onboarding is not yet approved — work should not begin.
+        </Alert>
       )}
 
-      {error && (
-        <p className="mb-5 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
-          {error}
-        </p>
-      )}
+      {error && <Alert>{error}</Alert>}
 
       <Card className="mb-6">
-        <CardHeader title="Details" />
+        <CardHeader
+          title="Details"
+          subtitle={canEdit ? undefined : "Read-only — managers and supervisors can edit"}
+        />
         <form action={updateClientWithId} className="grid gap-4 p-5 sm:grid-cols-2">
           <Field label="Name">
-            <input name="name" defaultValue={client.name} required disabled={!canEdit} className={inputClass} />
+            <input
+              name="name"
+              defaultValue={client.name}
+              required
+              disabled={!canEdit}
+              className={inputClass}
+            />
           </Field>
           <Field label="Division">
             <select
@@ -89,7 +122,12 @@ export default async function ClientDetailPage({
             </select>
           </Field>
           <Field label="TRN">
-            <input name="trn" defaultValue={client.trn ?? ""} disabled={!canEdit} className={inputClass} />
+            <input
+              name="trn"
+              defaultValue={client.trn ?? ""}
+              disabled={!canEdit}
+              className={inputClass}
+            />
           </Field>
           <Field label="Contact name">
             <input
@@ -125,43 +163,34 @@ export default async function ClientDetailPage({
       </Card>
 
       <Card>
-        <CardHeader
-          title="Assignments"
-          action={
-            canEdit ? (
-              <Link
-                href={`/assignments/new?clientId=${client.id}`}
-                className="text-sm font-medium text-slate-600 hover:text-slate-900"
-              >
-                + New assignment
-              </Link>
-            ) : undefined
-          }
-        />
+        <CardHeader title="Assignments" />
         <ul className="divide-y divide-slate-100">
           {assignments.map((assignment) => (
-            <li key={assignment.id} className="flex items-start justify-between gap-4 px-5 py-4">
-              <div className="min-w-0">
-                <Link
-                  href={`/assignments/${assignment.id}`}
-                  className="font-medium text-slate-900 hover:underline"
-                >
-                  {assignment.serviceName}
-                </Link>
-                <p className="mt-0.5 text-sm text-slate-500">{assignment.employeeName}</p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                <div className="flex items-center gap-2">
-                  {assignment.priority === "urgent" && <Badge value="urgent" />}
-                  {assignment.dueDate && (
-                    <span className="text-xs text-slate-500">
-                      Due {assignment.dueDate.toLocaleDateString()}
-                    </span>
-                  )}
+            <li key={assignment.id} className={rowClass}>
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                <div className="min-w-0">
+                  <Link
+                    href={`/assignments/${assignment.id}`}
+                    className="font-medium text-slate-900 hover:text-indigo-700 hover:underline"
+                  >
+                    {assignment.serviceName}
+                  </Link>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {assignment.employeeName}
+                    {assignment.nextStageName
+                      ? ` · Next: ${assignment.nextStageName}`
+                      : " · All stages complete"}
+                  </p>
                 </div>
-                <ProgressBar
-                  percent={progressFromCounts(assignment.completedStages, assignment.totalStages)}
-                />
+                <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PriorityBadge priority={assignment.priority} />
+                    <DueDate value={assignment.dueDate} />
+                  </div>
+                  <ProgressBar
+                    percent={progressFromCounts(assignment.completedStages, assignment.totalStages)}
+                  />
+                </div>
               </div>
             </li>
           ))}
