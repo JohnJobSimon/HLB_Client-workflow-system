@@ -431,3 +431,59 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
   - **Where to check these numbers next:** on a Vercel preview in `bom1`. The
     counts above are the durable result; the milliseconds are mostly the 2000km
     between this laptop and the database.
+- [x] Trash: soft delete for clients and assignments (2026-07-27)
+  Asked for as "a delete / trashcan option". Chosen shape: soft delete with a
+  trash view and restore, deletion restricted to managers/supervisors.
+
+  - **Migration `20260727120000_soft_delete_trash`** adds `deleted_at` to
+    `clients` and `assignments`. Deleting stamps it, restoring clears it, and
+    purging is a real DELETE — the only operation in the app that destroys
+    anything, which is why it takes two deliberate steps to reach.
+  - **Who may delete is enforced in the database.** For clients the existing
+    `clients_write_managers` policy (FOR ALL, own division) already covers both
+    the stamp and the purge. For assignments it could not: that table's UPDATE
+    policy deliberately lets the assigned employee update their own row, and a
+    policy sees either the old row (USING) or the new one (WITH CHECK), never
+    both, so it cannot tell "changed the due date" from "set deleted_at". A
+    BEFORE UPDATE trigger can, and does. **Demonstrated**, not assumed: an
+    employee setting `deleted_at` on their own assignment gets
+    `42501 Only a manager or supervisor can move an assignment to the trash`,
+    and the row is unchanged.
+  - **Hiding trashed rows is a filter, not a policy** — /trash has to read
+    exactly the rows every other page hides, so "deleted" stays a state the
+    queries select on while "who may delete" stays an access rule in Postgres.
+    Every read was updated: both list queries, the assignment detail, the
+    division overview (counts and lists), the client list and detail, the new
+    assignment form, and the document download route.
+  - **A trashed client takes its assignments with it** without stamping each
+    one: the reads join `clients` already, so `c.deleted_at IS NULL` does it.
+    Restoring the client brings them back. An assignment deleted on its own
+    keeps its own stamp, and the trash lists it separately only while its
+    client is not also trashed — otherwise the client's row already stands for
+    it.
+  - **/trash** (manager/supervisor only, 404 for employees like /management)
+    lists both, with Restore and Delete permanently, each behind a
+    confirmation. One statement, 4 round trips, same as the other pages.
+  - **Purging removes the files too, and the order matters.** First cut had it
+    backwards: it deleted the rows and then removed the objects. Storage's
+    policies authorise a path by looking up the assignment it belongs to, so
+    once that row is gone nobody can reach the objects — including us — and
+    every file would have been left behind. Files now go first, and a Storage
+    failure aborts the purge with the message rather than destroying records it
+    cannot clean up after. The whole `<assignment_id>/` folder is listed rather
+    than the paths in `file_url`, which also clears the orphans left by the
+    known replace-file-with-a-different-name issue. **Verified end to end in
+    the browser:** purging an assignment that had two objects in its folder (one
+    of them exactly such an orphan) left 0 objects and 0 rows.
+  - **`scripts/check-trash.ts`** proves the rules against the real database and
+    the running app on a throwaway client it creates and purges: visible before,
+    hidden from list/dashboard/overview-count after, present in the trash with
+    the right assignment count, restored exactly as it was, employees refused at
+    the database for both clients and assignments, /trash 200 for a manager and
+    404 for an employee (with /dashboard 200 as the control), and cascade
+    confirmed after the purge. All pass.
+  - Also verified: `scripts/check-rls-multi-user.ts` still passes in full, the
+    round-trip counts for the existing pages are unchanged by the new filters
+    (4/5/6/4), and `next build` type-checks clean.
+  - **Not done deliberately:** no auto-emptying of the trash on a timer, and no
+    trash for documents or stages (they belong to an assignment and go with it).

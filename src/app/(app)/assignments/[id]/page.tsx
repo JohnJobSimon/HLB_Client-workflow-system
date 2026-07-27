@@ -2,10 +2,11 @@
 // tracked and uploaded here, and progress % is derived from the stage counts
 // on every render — never stored.
 import { notFound } from "next/navigation";
-import { withAuth } from "@/lib/current-user";
+import { canManage, withAuth } from "@/lib/current-user";
 import { findAssignmentDetail } from "@/lib/queries";
 import { progressPercent } from "@/lib/progress";
-import { updateStageStatus } from "../actions";
+import { moveAssignmentToTrash, updateStageStatus } from "../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { addDocument, updateDocumentStatus, uploadDocumentFile } from "../documents-actions";
 import { StatusSelect } from "./StatusSelect";
 import { UploadField } from "./UploadField";
@@ -36,7 +37,10 @@ export default async function AssignmentDetailPage({
   const { id } = await params;
   const { error } = await searchParams;
 
-  const assignment = await withAuth((tx) => findAssignmentDetail(tx, id));
+  const { assignment, canDelete } = await withAuth(async (tx, user) => ({
+    assignment: await findAssignmentDetail(tx, id),
+    canDelete: canManage(user),
+  }));
 
   if (!assignment) {
     notFound();
@@ -192,6 +196,28 @@ export default async function AssignmentDetailPage({
           </Button>
         </form>
       </Card>
+
+      {canDelete && (
+        <Card className="mt-6">
+          <CardHeader
+            title="Delete assignment"
+            subtitle="Moves it to the trash with its stages and documents — restore it from there"
+          />
+          <div className="px-5 pb-5">
+            <form action={moveAssignmentToTrash.bind(null, assignment.id)}>
+              <ConfirmButton
+                message={
+                  `Move the ${assignment.serviceName} assignment for ${assignment.clientName} ` +
+                  `to the trash?\n\nIt stops appearing in lists and on the dashboard. ` +
+                  `You can restore it from Trash.`
+                }
+              >
+                Move to trash
+              </ConfirmButton>
+            </form>
+          </div>
+        </Card>
+      )}
     </>
   );
 }
