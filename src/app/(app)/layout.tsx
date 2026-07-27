@@ -19,10 +19,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/clients", label: "Clients" },
   ];
 
-  // Employees have no division-wide view, so the link is theirs to see only if
-  // they manage one.
+  // Employees have no division-wide view and cannot delete or restore, so
+  // neither link is theirs to see.
   if (canManage(user)) {
     navItems.push({ href: "/management", label: "Division overview" });
+    navItems.push({ href: "/trash", label: "Trash" });
   }
 
   return (

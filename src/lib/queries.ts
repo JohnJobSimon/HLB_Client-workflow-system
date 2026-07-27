@@ -62,7 +62,9 @@ export async function findAssignmentDetail(
     JOIN public.clients  c ON c.id = a.client_id
     JOIN public.services s ON s.id = a.service_id
     JOIN public.users    e ON e.id = a.employee_id
-    WHERE a.id = ${assignmentId}`;
+    WHERE a.id = ${assignmentId}
+      AND a.deleted_at IS NULL
+      AND c.deleted_at IS NULL`;
 
   return rows[0] ?? null;
 }
@@ -109,6 +111,7 @@ export async function findAssignmentsForClient(
     JOIN public.services s ON s.id = a.service_id
     JOIN public.users    e ON e.id = a.employee_id
     WHERE a.client_id = ${clientId}
+      AND a.deleted_at IS NULL
     ORDER BY a."createdAt" DESC`;
 }
 
@@ -122,7 +125,12 @@ export async function findMyOpenAssignments(
     JOIN public.clients  c ON c.id = a.client_id
     JOIN public.services s ON s.id = a.service_id
     JOIN public.users    e ON e.id = a.employee_id
-    WHERE a.employee_id = ${employeeId} AND a.status <> 'completed'
+    WHERE a.employee_id = ${employeeId}
+      AND a.status <> 'completed'
+      -- A trashed client takes its assignments off every list with it, without
+      -- each one needing its own deleted_at.
+      AND a.deleted_at IS NULL
+      AND c.deleted_at IS NULL
     ORDER BY a.priority DESC, a.due_date ASC NULLS LAST`;
 }
 
@@ -206,6 +214,8 @@ export async function findDivisionOverview(
       JOIN public.services s ON s.id = a.service_id
       JOIN public.users    e ON e.id = a.employee_id
       WHERE a.status <> 'completed'
+        AND a.deleted_at IS NULL
+        AND c.deleted_at IS NULL
     ),
     -- "Outstanding" is missing or requested: received and under_review are
     -- documents the firm already holds, so they are not blocking anyone.
@@ -221,7 +231,8 @@ export async function findDivisionOverview(
       (SELECT count(*)::int FROM open_assignments WHERE is_overdue) AS "overdueAssignments",
       (SELECT count(*)::int FROM open_assignments WHERE priority = 'urgent') AS "urgentAssignments",
       (SELECT count(*)::int FROM outstanding_docs) AS "outstandingDocumentCount",
-      (SELECT count(*)::int FROM public.clients WHERE onboarding_approved = false)
+      (SELECT count(*)::int FROM public.clients
+        WHERE onboarding_approved = false AND deleted_at IS NULL)
         AS "clientsAwaitingApproval",
 
       COALESCE((SELECT json_agg(item) FROM (
@@ -295,6 +306,91 @@ export async function findDivisionOverview(
     overdue: overview.overdue.map((assignment) => ({
       ...assignment,
       dueDate: new Date(assignment.dueDate),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Trash
+// ---------------------------------------------------------------------------
+// The one view that reads the rows every other query hides. Both lists in one
+// statement, for the same reason as the management view above.
+//
+// RLS still applies, so a manager sees only their own division's trash, and an
+// employee who reached this query would see nothing they could act on — the
+// page itself is manager/supervisor-only, and the trigger from the
+// soft_delete_trash migration refuses the write regardless.
+
+export interface TrashedClient {
+  id: string;
+  name: string;
+  deletedAt: Date;
+  assignmentCount: number;
+}
+
+export interface TrashedAssignment {
+  id: string;
+  clientId: string;
+  clientName: string;
+  serviceName: string;
+  employeeName: string;
+  deletedAt: Date;
+}
+
+export interface Trash {
+  clients: TrashedClient[];
+  assignments: TrashedAssignment[];
+}
+
+export async function findTrash(tx: Prisma.TransactionClient): Promise<Trash> {
+  const rows = await tx.$queryRaw<Trash[]>`
+    SELECT
+      COALESCE((SELECT json_agg(item) FROM (
+        SELECT json_build_object(
+                 'id', c.id,
+                 'name', c.name,
+                 'deletedAt', c.deleted_at,
+                 -- What restoring brings back with it, and what purging would
+                 -- destroy. Trashed assignments of a trashed client are counted
+                 -- too: they are all coming back or all going.
+                 'assignmentCount',
+                   (SELECT count(*)::int FROM public.assignments a WHERE a.client_id = c.id)
+               ) AS item
+        FROM public.clients c
+        WHERE c.deleted_at IS NOT NULL
+        ORDER BY c.deleted_at DESC
+      ) ordered), '[]'::json) AS clients,
+
+      -- Assignments under a trashed client are left out: that client's row
+      -- already stands for them, and restoring it brings them back. They
+      -- reappear here only if the client is restored and they are not.
+      COALESCE((SELECT json_agg(item) FROM (
+        SELECT json_build_object(
+                 'id', a.id,
+                 'clientId', a.client_id,
+                 'clientName', c.name,
+                 'serviceName', s.name,
+                 'employeeName', e.name,
+                 'deletedAt', a.deleted_at
+               ) AS item
+        FROM public.assignments a
+        JOIN public.clients  c ON c.id = a.client_id
+        JOIN public.services s ON s.id = a.service_id
+        JOIN public.users    e ON e.id = a.employee_id
+        WHERE a.deleted_at IS NOT NULL
+          AND c.deleted_at IS NULL
+        ORDER BY a.deleted_at DESC
+      ) ordered), '[]'::json) AS assignments`;
+
+  const trash = rows[0];
+
+  // json_agg hands timestamps back as strings — same conversion as the
+  // management view, for the same reason.
+  return {
+    clients: trash.clients.map((client) => ({ ...client, deletedAt: new Date(client.deletedAt) })),
+    assignments: trash.assignments.map((assignment) => ({
+      ...assignment,
+      deletedAt: new Date(assignment.deletedAt),
     })),
   };
 }

@@ -74,6 +74,27 @@ export async function updateClient(clientId: string, formData: FormData) {
   redirect(`/clients/${id}`);
 }
 
+// Moving to the trash is a stamp, not a delete: the row keeps its assignments,
+// stages and documents, drops out of every list (the reads filter on
+// deleted_at) and is restored or purged from /trash. RLS
+// (clients_write_managers) is what actually restricts this to a manager or
+// supervisor of the client's own division.
+export async function moveClientToTrash(clientId: string) {
+  const parsedId = clientIdSchema.safeParse(clientId);
+  if (!parsedId.success) {
+    failWith("/clients", parsedId.error.issues[0].message);
+  }
+  const id = parsedId.data;
+
+  await runAction({ name: "moveClientToTrash", returnTo: `/clients/${id}` }, () =>
+    withAuth((tx) => tx.client.update({ where: { id }, data: { deletedAt: new Date() } })),
+  );
+
+  // No revalidatePath: /clients and /management are dynamic and render fresh on
+  // arrival, and the redirect below is an arrival.
+  redirect("/clients");
+}
+
 export async function approveOnboarding(clientId: string) {
   const parsedId = clientIdSchema.safeParse(clientId);
   if (!parsedId.success) {
