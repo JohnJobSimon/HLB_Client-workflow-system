@@ -35,9 +35,14 @@ export default async function ClientDetailPage({
   const { error } = await searchParams;
 
   // Sequential, not Promise.all: a transaction is a single connection.
+  //
+  // No `include: { division: true }` on the client: Prisma resolves an include
+  // with a second SELECT, and this page already loads every division for the
+  // dropdown below. Two round trips for one row's division name, when the name
+  // is in a list we were fetching anyway.
   const { client, assignments, divisions, user } = await withAuth(async (tx, user) => ({
     user,
-    client: await tx.client.findUnique({ where: { id }, include: { division: true } }),
+    client: await tx.client.findUnique({ where: { id } }),
     assignments: await findAssignmentsForClient(tx, id),
     divisions: await tx.division.findMany({ orderBy: { name: "asc" } }),
   }));
@@ -45,6 +50,8 @@ export default async function ClientDetailPage({
   if (!client) {
     notFound();
   }
+
+  const clientDivision = divisions.find((division) => division.id === client.divisionId);
 
   const canEdit = canManage(user);
   const updateClientWithId = updateClient.bind(null, client.id);
@@ -60,7 +67,7 @@ export default async function ClientDetailPage({
         title={client.name}
         description={
           <>
-            {client.division.name}
+            {clientDivision?.name}
             {client.trn ? ` · TRN ${client.trn}` : ""} ·{" "}
             {assignments.length === 1 ? "1 assignment" : `${assignments.length} assignments`}
           </>

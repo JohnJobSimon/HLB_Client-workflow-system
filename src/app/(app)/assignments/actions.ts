@@ -97,7 +97,10 @@ export async function updateStageStatus(
     ),
   );
 
+  // Only the page the user is looking at. /dashboard and /management are
+  // dynamic routes with nothing cached server-side, so they are rendered afresh
+  // whenever someone navigates to them; revalidating them here bought no
+  // freshness and made the router immediately re-fetch both (plus the client
+  // page), three extra renders per stage change, measured at 230-540ms each.
   revalidatePath(`/assignments/${stage.assignmentId}`);
-  revalidatePath("/dashboard");
-  revalidatePath("/management");
 }
