@@ -91,9 +91,15 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     so statement count is the thing that matters. Changes:
     - `set_config` for claims + role is now one statement, not two.
     - `withAuth()` in `src/lib/current-user.ts` is the entry point for
-      authorised queries — it shares one transaction instead of opening a
-      second just to load the profile. Profile and auth lookups are wrapped in
-      React `cache()` so the layout and page share them.
+      authorised queries. Profile and auth lookups are wrapped in React
+      `cache()` so the layout and page share them.
+      **CORRECTION (2026-07-27):** this entry originally also claimed
+      `withAuth()` "shares one transaction instead of opening a second just to
+      load the profile". It did not. `getCurrentUser()` opened its own
+      transaction for the profile and `withAuth()` then opened a second one for
+      the page's query — 8 round trips per page instead of 4, from the day this
+      entry was written until 2026-07-27, when it was measured and fixed. See
+      the round-trip entry at the end of this log.
     - The proxy already validates the session, so it forwards the user id on a
       header (`x-authenticated-user-id`, stripped of any client-supplied value
       first) instead of the page repeating the ~300ms Supabase Auth call.
@@ -330,4 +336,98 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
         recycles backends at each COMMIT. The expected result is unchanged
         (transaction mode makes leaking harder, not easier), but it costs
         seconds to confirm rather than assume. `check-due-dates.ts` matters
-        because Vercel runs UTC — run it there with `TZ` unset.
+        because Vercel runs UTC — run it there with `TZ` unset.- [x] Round-trip reduction (2026-07-27) — measured, not estimated
+  Prompted by "every navigation and every form submit feels slow". Measured
+  first: on this laptop the database (`ap-south-1`) is ~60ms away and a
+  Supabase Auth call is ~200ms, so **round trips are the unit that matters** —
+  the milliseconds below are local and would shrink on Vercel in `bom1`, the
+  counts would not. Turbopack was ruled out: compilation costs 0.1-1.6s on the
+  *first* request per route per server start and 3-8ms after, and a production
+  build was no faster than dev in steady state.
+
+  **How it is measured.** `PRISMA_QUERY_LOG=<path>` (see `src/lib/prisma.ts`)
+  appends every statement with its duration; `scripts/check-round-trips.ts`
+  signs in (service-role magic link, no password needed), hits each page twice
+  and counts what the second request issued. Prisma does not log `BEGIN`, so
+  the totals add one round trip per `COMMIT`. Run it against a dev server
+  started with the same variable.
+
+  | page | before | after |
+  |---|---|---|
+  | `/dashboard` | 8 (2 transactions) | **4** (1) |
+  | `/clients` | 9 (2) | **5** (1) |
+  | `/clients/[id]` | 11 (2) | **6** (1) |
+  | `/assignments/[id]` | 8 (2) | **4** (1) |
+  | `/management` | 8 (2) | **4** (1) |
+  | stage status submit | 16 (4) | **8** (2) |
+  | `/api/documents/[id]/download` | 8 (2) | **5** (1) |
+
+  Wall clock locally, same machine and network: pages ~880-1200ms → ~310-430ms,
+  and a stage change 2.2-2.5s → 813ms.
+
+  1. **The profile read is folded into the caller's transaction**
+     (`src/lib/current-user.ts`). Half of every page's database time was one
+     `users` row: `getCurrentUser()` opened a transaction for it and `withAuth()`
+     opened another for the real query, and a transaction costs two round trips
+     (BEGIN, COMMIT) before doing any work. `withAuth()` now reads the profile
+     inside its own transaction.
+     **On its own this changed nothing, and the measurement said so** — 8 round
+     trips before and after. The layout renders before the page and calls
+     `getCurrentUser()`, so it always won the race to read the profile and there
+     was never anything left to fold. Proven on the one path with no layout
+     above it, the document download route, which did drop 8 → 5 immediately.
+     The fold is what makes item 2 pay off, not a win by itself.
+  2. **The profile is cached per user for 60s** (same file), which is what
+     actually removed the second transaction: the layout is served from memory,
+     so the page's transaction is the only one. It is not an authorisation
+     decision — RLS re-derives division and role from the user id on every
+     statement; the cached row drives the header and the manage-only nav link,
+     which is why 60s of staleness is affordable. Roles are set from invite
+     metadata by the sync trigger and nothing in the app writes them.
+     The cache hangs off `globalThis`, like the Prisma client, and that detail
+     was found by measuring: a server action and the render that follows it are
+     bundled into **different module layers**, so a plain module-level `Map` is
+     instantiated twice and the action never sees what the render cached. The
+     profile row was still being read on every submit until this moved.
+     Cold path (first request of a process, or after 60s) is still 2
+     transactions, because the layout reads first — 8 for a page, once a minute
+     per user at most.
+  3. **The proxy no longer re-validates an unchanged token** (
+     `src/lib/supabase/middleware.ts`). One click is not one request: the router
+     prefetches the links on whatever page it lands on, and each prefetch was
+     paying its own ~200ms `getUser()`. A successful validation is now
+     remembered for 60s keyed by the SHA-256 of the token it validated;
+     `getSession()` (local, no network) is used only to get at that token, never
+     to decide identity. Measured on one navigation plus three prefetches:
+     proxy time per prefetch **175-505ms → 6ms**, burst 640ms → 25ms.
+     Tokens within two minutes of expiry skip the cache entirely so refresh
+     still happens through `getUser()`. Cost: a session revoked *at Supabase*
+     stays usable for up to a minute; signing out in the app clears the cookie
+     and is immediate.
+  4. **`clients/[id]` no longer uses `include: { division: true }`.** Prisma
+     resolves an include with a second SELECT, and the page already loads every
+     division for its dropdown — two round trips for a name sitting in a list we
+     were fetching anyway. 7 → 6 round trips.
+  5. **A stage update revalidates only the assignment page.** It also
+     revalidated `/dashboard` and `/management`; both are dynamic routes with
+     nothing cached server-side, so that bought no freshness and made the router
+     immediately re-fetch three routes (230-540ms each, measured in the
+     browser). After: zero extra requests per submit. **Verified rather than
+     assumed** — completed a stage, clicked "My assignments", and the dashboard
+     showed "Next: Review" and 33% straight away.
+
+  - **Verified after the changes:** `scripts/check-rls-multi-user.ts` passes in
+    full (all three employees, database layer and HTTP layer, including the
+    `/management` 404s and the signed-URL download) — worth re-running after any
+    change here, since items 2 and 3 both cache things keyed to identity.
+    Unauthenticated, garbage-cookie and forged-header requests all still redirect
+    to `/login`. `next build` type-checks clean.
+  - **Still on the table, not done:** the biggest remaining single cost is the
+    ~200ms Supabase Auth call on the first request of each new token. Verifying
+    the JWT locally (it is ES256, so `getClaims()` can check the signature
+    against the project JWKS with no network call) would remove it everywhere,
+    at the cost of not consulting Supabase about revocation at all. Not taken
+    without a decision on that trade.
+  - **Where to check these numbers next:** on a Vercel preview in `bom1`. The
+    counts above are the durable result; the milliseconds are mostly the 2000km
+    between this laptop and the database.
