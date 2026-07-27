@@ -2,10 +2,12 @@
 import { z } from "zod";
 
 export const assignmentSchema = z.object({
-  clientId: z.string().uuid("Invalid client"),
-  serviceId: z.string().uuid("Invalid service"),
-  employeeId: z.string().uuid("Invalid employee"),
-  dueDate: z.string().optional().or(z.literal("")),
+  clientId: z.uuid("Invalid client"),
+  serviceId: z.uuid("Invalid service"),
+  employeeId: z.uuid("Invalid employee"),
+  // The date input posts YYYY-MM-DD; anything else would silently become an
+  // Invalid Date once handed to new Date(), so it is rejected here instead.
+  dueDate: z.iso.date("Invalid due date").optional().or(z.literal("")),
   priority: z.enum(["normal", "urgent"]),
 });
 

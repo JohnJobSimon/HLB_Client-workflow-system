@@ -1,5 +1,7 @@
+// Assignment detail: the working screen. Stages advance here, documents are
+// tracked and uploaded here, and progress % is derived from the stage counts
+// on every render — never stored.
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { withAuth } from "@/lib/current-user";
 import { findAssignmentDetail } from "@/lib/queries";
 import { progressPercent } from "@/lib/progress";
@@ -7,7 +9,19 @@ import { updateStageStatus } from "../actions";
 import { addDocument, updateDocumentStatus, uploadDocumentFile } from "../documents-actions";
 import { StatusSelect } from "./StatusSelect";
 import { UploadField } from "./UploadField";
-import { Badge, Button, Card, CardHeader, EmptyState, ProgressBar, inputClass } from "@/components/ui";
+import {
+  Alert,
+  BackLink,
+  Button,
+  Card,
+  CardHeader,
+  DueDate,
+  EmptyState,
+  PageHeader,
+  PriorityBadge,
+  ProgressBar,
+  inputClass,
+} from "@/components/ui";
 
 const STAGE_STATUSES = ["pending", "in_progress", "completed"] as const;
 const DOCUMENT_STATUSES = ["missing", "requested", "received", "under_review"] as const;
@@ -29,57 +43,65 @@ export default async function AssignmentDetailPage({
   }
 
   const progress = progressPercent(assignment.stages);
+  const completedStages = assignment.stages.filter((s) => s.status === "completed").length;
+  const outstandingDocuments = assignment.documents.filter(
+    (document) => document.status === "missing" || document.status === "requested",
+  ).length;
   const addDocumentWithId = addDocument.bind(null, assignment.id);
 
   return (
     <>
-      <Link
-        href={`/clients/${assignment.clientId}`}
-        className="text-sm text-slate-500 hover:text-slate-900"
-      >
-        ← {assignment.clientName}
-      </Link>
-
-      <div className="mt-2 mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900">{assignment.serviceName}</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Assigned to {assignment.employeeName}
-            {assignment.dueDate ? ` · Due ${assignment.dueDate.toLocaleDateString()}` : ""}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {assignment.priority === "urgent" && <Badge value="urgent" />}
-          <ProgressBar percent={progress} />
-        </div>
+      <div className="mb-3">
+        <BackLink href={`/clients/${assignment.clientId}`}>{assignment.clientName}</BackLink>
       </div>
 
-      {error && (
-        <p className="mb-5 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
-          {error}
-        </p>
-      )}
+      <PageHeader
+        title={assignment.serviceName}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <span>
+              {assignment.clientName} · Assigned to {assignment.employeeName}
+            </span>
+            <PriorityBadge priority={assignment.priority} />
+            <DueDate value={assignment.dueDate} />
+          </span>
+        }
+        action={
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <ProgressBar percent={progress} />
+            <p className="mt-1.5 text-xs text-slate-500">
+              {completedStages} of {assignment.stages.length} stages complete
+            </p>
+          </div>
+        }
+      />
+
+      {error && <Alert>{error}</Alert>}
 
       <Card className="mb-6">
-        <CardHeader
-          title="Stages"
-          action={
-            <span className="text-xs text-slate-500">
-              {assignment.stages.filter((s) => s.status === "completed").length} of{" "}
-              {assignment.stages.length} complete
-            </span>
-          }
-        />
+        <CardHeader title="Stages" subtitle="Set from the service's fixed template" />
         <ol className="divide-y divide-slate-100">
           {assignment.stages.map((stage, index) => {
-            const updateStatus = updateStageStatus.bind(null, stage.id);
+            const updateStatus = updateStageStatus.bind(null, assignment.id, stage.id);
+            const done = stage.status === "completed";
             return (
-              <li key={stage.id} className="flex items-center justify-between gap-4 px-5 py-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-medium text-slate-600">
-                    {index + 1}
+              <li
+                key={stage.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      done ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {done ? "✓" : index + 1}
                   </span>
-                  <span className="text-sm font-medium text-slate-900">{stage.name}</span>
+                  <span
+                    className={`text-sm font-medium ${done ? "text-slate-500" : "text-slate-900"}`}
+                  >
+                    {stage.name}
+                  </span>
                   {/* completedAt arrives as a string: it comes out of json_agg, not a column. */}
                   {stage.completedAt && (
                     <span className="text-xs text-slate-400">
@@ -87,16 +109,14 @@ export default async function AssignmentDetailPage({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
-                  <form
-                    action={async (formData: FormData) => {
-                      "use server";
-                      await updateStatus(formData.get("status") as (typeof STAGE_STATUSES)[number]);
-                    }}
-                  >
-                    <StatusSelect name="status" defaultValue={stage.status} options={STAGE_STATUSES} />
-                  </form>
-                </div>
+                <form
+                  action={async (formData: FormData) => {
+                    "use server";
+                    await updateStatus(formData.get("status"));
+                  }}
+                >
+                  <StatusSelect name="status" defaultValue={stage.status} options={STAGE_STATUSES} />
+                </form>
               </li>
             );
           })}
@@ -104,54 +124,68 @@ export default async function AssignmentDetailPage({
       </Card>
 
       <Card>
-        <CardHeader title="Documents" />
+        <CardHeader
+          title="Documents"
+          subtitle={
+            assignment.documents.length === 0
+              ? undefined
+              : `${outstandingDocuments} of ${assignment.documents.length} still outstanding`
+          }
+        />
         <ul className="divide-y divide-slate-100">
           {assignment.documents.map((document) => {
-            const updateStatus = updateDocumentStatus.bind(null, document.id);
+            const updateStatus = updateDocumentStatus.bind(null, assignment.id, document.id);
             const uploadFile = uploadDocumentFile.bind(null, assignment.id, document.id);
             return (
-              <li key={document.id} className="px-5 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-slate-900">{document.name}</span>
-                  <div className="flex items-center gap-3">
-                    {document.fileUrl && (
-                      <a
-                        href={`/api/documents/${document.id}/download`}
-                        className="text-sm text-slate-600 underline hover:text-slate-900"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Download
-                      </a>
-                    )}
-                    <UploadField action={uploadFile} hasFile={Boolean(document.fileUrl)} />
-                    <form
-                      action={async (formData: FormData) => {
-                        "use server";
-                        await updateStatus(formData.get("status"));
-                      }}
+              <li
+                key={document.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+              >
+                <span className="text-sm font-medium text-slate-900">{document.name}</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  {document.fileUrl && (
+                    <a
+                      href={`/api/documents/${document.id}/download`}
+                      className="text-sm font-medium text-indigo-600 hover:text-indigo-800 hover:underline"
+                      target="_blank"
+                      rel="noreferrer"
                     >
-                      <StatusSelect
-                        name="status"
-                        defaultValue={document.status}
-                        options={DOCUMENT_STATUSES}
-                      />
-                    </form>
-                  </div>
+                      Download
+                    </a>
+                  )}
+                  <UploadField action={uploadFile} hasFile={Boolean(document.fileUrl)} />
+                  <form
+                    action={async (formData: FormData) => {
+                      "use server";
+                      await updateStatus(formData.get("status"));
+                    }}
+                  >
+                    <StatusSelect
+                      name="status"
+                      defaultValue={document.status}
+                      options={DOCUMENT_STATUSES}
+                    />
+                  </form>
                 </div>
               </li>
             );
           })}
           {assignment.documents.length === 0 && (
-            <EmptyState>No documents tracked yet.</EmptyState>
+            <EmptyState>
+              No documents tracked yet. Add the ones this service needs from the client.
+            </EmptyState>
           )}
         </ul>
-        <form action={addDocumentWithId} className="flex gap-2 border-t border-slate-200 p-5">
+        <form
+          action={addDocumentWithId}
+          className="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50/60 p-4"
+        >
           <input
             name="name"
             placeholder="e.g. Trade licence"
             required
-            className={`flex-1 ${inputClass}`}
+            aria-label="Document name"
+            className={`min-w-0 flex-1 ${inputClass}`}
           />
           <Button type="submit" variant="secondary">
             Add document

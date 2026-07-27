@@ -3,9 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { assignmentSchema } from "@/lib/validation/assignment";
+import { stageUpdateSchema } from "@/lib/validation/stage";
+import { clientIdSchema } from "@/lib/validation/client";
 import { withAuth } from "@/lib/current-user";
+import { failWith, runAction } from "@/lib/actions";
 
 export async function createAssignment(formData: FormData) {
+  // The client id is echoed back in the failure redirect, so it is checked
+  // before it goes anywhere near a URL.
+  const clientIdField = clientIdSchema.safeParse(formData.get("clientId"));
+  const newAssignmentPath = clientIdField.success
+    ? `/assignments/new?clientId=${clientIdField.data}`
+    : "/clients";
+
   const parsed = assignmentSchema.safeParse({
     clientId: formData.get("clientId"),
     serviceId: formData.get("serviceId"),
@@ -15,63 +25,79 @@ export async function createAssignment(formData: FormData) {
   });
 
   if (!parsed.success) {
-    redirect(
-      `/assignments/new?clientId=${formData.get("clientId")}&error=${encodeURIComponent(parsed.error.issues[0].message)}`,
-    );
+    failWith(newAssignmentPath, parsed.error.issues[0].message);
   }
 
   const { clientId, serviceId, employeeId, dueDate, priority } = parsed.data;
 
-  const assignment = await withAuth(async (tx) => {
-    const created = await tx.assignment.create({
-      data: {
-        clientId,
-        serviceId,
-        employeeId,
-        priority,
-        dueDate: dueDate ? new Date(dueDate) : null,
-      },
-    });
+  const assignment = await runAction(
+    { name: "createAssignment", returnTo: newAssignmentPath },
+    () =>
+      withAuth(async (tx) => {
+        const created = await tx.assignment.create({
+          data: {
+            clientId,
+            serviceId,
+            employeeId,
+            priority,
+            dueDate: dueDate ? new Date(dueDate) : null,
+          },
+        });
 
-    // Auto-generate stages from the service's fixed template — the only
-    // source of a new assignment's stages (brief section 5, Stage 2).
-    const templates = await tx.stageTemplate.findMany({
-      where: { serviceId },
-      orderBy: { order: "asc" },
-    });
+        // Auto-generate stages from the service's fixed template — the only
+        // source of a new assignment's stages (brief section 5, Stage 2).
+        const templates = await tx.stageTemplate.findMany({
+          where: { serviceId },
+          orderBy: { order: "asc" },
+        });
 
-    await tx.stage.createMany({
-      data: templates.map((template) => ({
-        assignmentId: created.id,
-        name: template.name,
-        order: template.order,
-      })),
-    });
+        await tx.stage.createMany({
+          data: templates.map((template) => ({
+            assignmentId: created.id,
+            name: template.name,
+            order: template.order,
+          })),
+        });
 
-    return created;
-  });
+        return created;
+      }),
+  );
 
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/dashboard");
+  revalidatePath("/management");
   redirect(`/assignments/${assignment.id}`);
 }
 
+// assignmentId is bound only so a failure can send the user back to the page
+// they were on; which assignment the stage belongs to is read from the update.
 export async function updateStageStatus(
+  assignmentId: string,
   stageId: string,
-  status: "pending" | "in_progress" | "completed",
+  status: FormDataEntryValue | null,
 ) {
-  const stage = await withAuth((tx) =>
-    tx.stage.update({
-      where: { id: stageId },
-      data: {
-        status,
-        // completedAt tracks only the current state — reverting a stage out of
-        // "completed" clears it rather than leaving a stale timestamp.
-        completedAt: status === "completed" ? new Date() : null,
-      },
-    }),
+  const returnTo = `/assignments/${assignmentId}`;
+
+  const parsed = stageUpdateSchema.safeParse({ stageId, status });
+  if (!parsed.success) {
+    failWith(returnTo, parsed.error.issues[0].message);
+  }
+
+  const stage = await runAction({ name: "updateStageStatus", returnTo }, () =>
+    withAuth((tx) =>
+      tx.stage.update({
+        where: { id: parsed.data.stageId },
+        data: {
+          status: parsed.data.status,
+          // completedAt tracks only the current state — reverting a stage out
+          // of "completed" clears it rather than leaving a stale timestamp.
+          completedAt: parsed.data.status === "completed" ? new Date() : null,
+        },
+      }),
+    ),
   );
 
   revalidatePath(`/assignments/${stage.assignmentId}`);
   revalidatePath("/dashboard");
+  revalidatePath("/management");
 }

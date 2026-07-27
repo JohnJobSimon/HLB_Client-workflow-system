@@ -1,7 +1,17 @@
-import Link from "next/link";
+// New client form. Only managers/supervisors reach a useful outcome here —
+// the clients_write_managers policy refuses the insert otherwise.
 import { withAuth } from "@/lib/current-user";
 import { createClient } from "../actions";
-import { Button, Card, CardHeader, Field, inputClass } from "@/components/ui";
+import {
+  Alert,
+  BackLink,
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  PageHeader,
+  inputClass,
+} from "@/components/ui";
 
 export default async function NewClientPage({
   searchParams,
@@ -16,23 +26,23 @@ export default async function NewClientPage({
   }));
 
   return (
-    <>
-      <Link href="/clients" className="text-sm text-slate-500 hover:text-slate-900">
-        ← Clients
-      </Link>
-      <h1 className="mt-2 mb-5 text-lg font-semibold text-slate-900">Add client</h1>
+    <div className="mx-auto max-w-2xl">
+      <div className="mb-3">
+        <BackLink href="/clients">Clients</BackLink>
+      </div>
 
-      {error && (
-        <p className="mb-5 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
-          {error}
-        </p>
-      )}
+      <PageHeader
+        title="Add client"
+        description="New clients start unapproved — a manager signs off before work begins."
+      />
+
+      {error && <Alert>{error}</Alert>}
 
       <Card>
-        <CardHeader title="Client details" />
+        <CardHeader title="Client details" subtitle="Only the name and division are required" />
         <form action={createClient} className="grid gap-4 p-5 sm:grid-cols-2">
           <Field label="Name">
-            <input name="name" required className={inputClass} />
+            <input name="name" required autoFocus className={inputClass} />
           </Field>
           <Field label="Division">
             <select name="divisionId" required defaultValue={user.divisionId} className={inputClass}>
@@ -44,22 +54,22 @@ export default async function NewClientPage({
             </select>
           </Field>
           <Field label="TRN">
-            <input name="trn" className={inputClass} />
+            <input name="trn" placeholder="Optional" className={inputClass} />
           </Field>
           <Field label="Contact name">
-            <input name="contactName" className={inputClass} />
+            <input name="contactName" placeholder="Optional" className={inputClass} />
           </Field>
           <Field label="Contact email">
-            <input name="contactEmail" type="email" className={inputClass} />
+            <input name="contactEmail" type="email" placeholder="Optional" className={inputClass} />
           </Field>
           <Field label="Contact phone">
-            <input name="contactPhone" className={inputClass} />
+            <input name="contactPhone" placeholder="Optional" className={inputClass} />
           </Field>
           <div className="sm:col-span-2">
             <Button type="submit">Create client</Button>
           </div>
         </form>
       </Card>
-    </>
+    </div>
   );
 }
