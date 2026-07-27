@@ -19,6 +19,47 @@ const PUBLIC_PATHS = ["/login"];
 
 export { USER_ID_HEADER, USER_SIG_HEADER };
 
+// Validating a token costs a network call to Supabase Auth (~200ms measured
+// from here). One click does not make one request: the router prefetches the
+// links on the page it lands on, so a single navigation was paying that four
+// times over — for the same unchanged token.
+//
+// So a successful validation is remembered for a short while, keyed by the
+// token it validated. A different or refreshed token misses and is validated
+// properly; the same token within the window is taken as already checked.
+//
+// What this costs: a session revoked at Supabase (admin sign-out, user deleted)
+// keeps working for up to a minute. Signing out in the app clears the cookie,
+// so that path is immediate, and RLS still decides what any session can
+// actually see. Entries near expiry are not served from here at all, so token
+// refresh still happens through getUser() as before.
+const VALIDATION_TTL_MS = 60_000;
+const REFRESH_MARGIN_MS = 120_000;
+const validatedTokens = new Map<string, { userId: string; checkedAt: number }>();
+
+// The raw token is a bearer credential; its digest is enough to key on.
+async function tokenKey(accessToken: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(accessToken));
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function recentlyValidated(key: string): string | null {
+  const entry = validatedTokens.get(key);
+
+  if (!entry) {
+    return null;
+  }
+
+  if (Date.now() - entry.checkedAt > VALIDATION_TTL_MS) {
+    validatedTokens.delete(key);
+    return null;
+  }
+
+  return entry.userId;
+}
+
 export async function updateSession(request: NextRequest) {
   request.headers.delete(USER_ID_HEADER);
   request.headers.delete(USER_SIG_HEADER);
@@ -46,26 +87,48 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
+  // getSession() only reads and decodes the cookie — no network — so it is used
+  // to get at the token, never to decide who the caller is. That decision still
+  // comes from getUser(), or from a getUser() answer for this exact token that
+  // is under a minute old.
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const expiresInMs = session?.expires_at ? session.expires_at * 1000 - Date.now() : 0;
+  const key = session && expiresInMs > REFRESH_MARGIN_MS ? await tokenKey(session.access_token) : null;
+  const knownUserId = key ? recentlyValidated(key) : null;
+
+  let userId = knownUserId;
+
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    userId = user?.id ?? null;
+
+    if (userId && key) {
+      validatedTokens.set(key, { userId, checkedAt: Date.now() });
+    }
+  }
 
   const isPublicPath = PUBLIC_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
 
-  if (!user && !isPublicPath) {
+  if (!userId && !isPublicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
 
-  if (user) {
-    const signature = await signUserId(user.id);
+  if (userId) {
+    const signature = await signUserId(userId);
 
     // Unsigned means AUTH_FORWARD_SECRET is not configured. Forward nothing
     // rather than an id the page would refuse anyway — the page then does the
     // full Auth check itself.
     if (signature) {
-      request.headers.set(USER_ID_HEADER, user.id);
+      request.headers.set(USER_ID_HEADER, userId);
       request.headers.set(USER_SIG_HEADER, signature);
     }
 
