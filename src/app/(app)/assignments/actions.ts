@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { assignmentSchema } from "@/lib/validation/assignment";
+import { assignmentIdSchema, assignmentSchema } from "@/lib/validation/assignment";
 import { stageUpdateSchema } from "@/lib/validation/stage";
 import { clientIdSchema } from "@/lib/validation/client";
 import { withAuth } from "@/lib/current-user";
@@ -67,6 +67,31 @@ export async function createAssignment(formData: FormData) {
   revalidatePath("/dashboard");
   revalidatePath("/management");
   redirect(`/assignments/${assignment.id}`);
+}
+
+// As with clients, this stamps deleted_at rather than destroying anything: the
+// assignment keeps its stages and documents and can be restored from /trash.
+//
+// The assignments UPDATE policy lets the assigned employee update their own
+// row, so unlike clients the restriction to managers/supervisors cannot come
+// from the policy — a BEFORE UPDATE trigger enforces it instead (see the
+// soft_delete_trash migration).
+export async function moveAssignmentToTrash(assignmentId: string) {
+  const parsedId = assignmentIdSchema.safeParse(assignmentId);
+  if (!parsedId.success) {
+    failWith("/dashboard", parsedId.error.issues[0].message);
+  }
+  const id = parsedId.data;
+
+  const assignment = await runAction(
+    { name: "moveAssignmentToTrash", returnTo: `/assignments/${id}` },
+    () =>
+      withAuth((tx) =>
+        tx.assignment.update({ where: { id }, data: { deletedAt: new Date() } }),
+      ),
+  );
+
+  redirect(`/clients/${assignment.clientId}`);
 }
 
 // assignmentId is bound only so a failure can send the user back to the page

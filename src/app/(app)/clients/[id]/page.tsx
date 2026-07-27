@@ -6,7 +6,8 @@ import { notFound } from "next/navigation";
 import { withAuth, canManage } from "@/lib/current-user";
 import { findAssignmentsForClient } from "@/lib/queries";
 import { progressFromCounts } from "@/lib/progress";
-import { updateClient, approveOnboarding } from "../actions";
+import { updateClient, approveOnboarding, moveClientToTrash } from "../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import {
   Alert,
   BackLink,
@@ -42,7 +43,9 @@ export default async function ClientDetailPage({
   // is in a list we were fetching anyway.
   const { client, assignments, divisions, user } = await withAuth(async (tx, user) => ({
     user,
-    client: await tx.client.findUnique({ where: { id } }),
+    // findFirst, not findUnique: a trashed client is a 404 here, and only
+    // /trash can still see it.
+    client: await tx.client.findFirst({ where: { id, deletedAt: null } }),
     assignments: await findAssignmentsForClient(tx, id),
     divisions: await tx.division.findMany({ orderBy: { name: "asc" } }),
   }));
@@ -168,6 +171,28 @@ export default async function ClientDetailPage({
           )}
         </form>
       </Card>
+
+      {canEdit && (
+        <Card className="mb-6">
+          <CardHeader
+            title="Delete client"
+            subtitle="Moves it to the trash, with its assignments — restore or remove it for good from there"
+          />
+          <div className="px-5 pb-5">
+            <form action={moveClientToTrash.bind(null, client.id)}>
+              <ConfirmButton
+                message={
+                  `Move ${client.name} to the trash?\n\n` +
+                  `${assignments.length} assignment(s) go with it and stop appearing in lists. ` +
+                  `You can restore it from Trash.`
+                }
+              >
+                Move to trash
+              </ConfirmButton>
+            </form>
+          </div>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Assignments" />

@@ -24,14 +24,19 @@ export default async function ClientsPage({
   const { clients, user } = await withAuth(async (tx, user) => ({
     user,
     clients: await tx.client.findMany({
-      where: q
-        ? {
-            OR: [
-              { name: { contains: q, mode: "insensitive" } },
-              { trn: { contains: q, mode: "insensitive" } },
-            ],
-          }
-        : undefined,
+      // Trashed clients are hidden here and everywhere else; /trash is the only
+      // page that reads them.
+      where: {
+        deletedAt: null,
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { trn: { contains: q, mode: "insensitive" } },
+              ],
+            }
+          : {}),
+      },
       orderBy: { name: "asc" },
       include: { division: true },
     }),
