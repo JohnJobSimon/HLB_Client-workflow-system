@@ -22,7 +22,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
-    const document = await withAuth((tx) => tx.document.findUnique({ where: { id: parsed.data } }));
+    // Trashed work is unreachable here too: a document whose assignment (or
+    // whose assignment's client) is in the trash 404s like any other document
+    // the caller cannot see.
+    const document = await withAuth((tx) =>
+      tx.document.findFirst({
+        where: {
+          id: parsed.data,
+          assignment: { deletedAt: null, client: { deletedAt: null } },
+        },
+      }),
+    );
 
     if (!document || !document.fileUrl) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });

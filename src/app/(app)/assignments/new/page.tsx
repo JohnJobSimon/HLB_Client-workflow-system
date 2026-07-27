@@ -27,7 +27,9 @@ export default async function NewAssignmentPage({
 
   // Sequential, not Promise.all — a transaction is a single connection.
   const { client, services, employees } = await withAuth(async (tx, user) => ({
-    client: await tx.client.findUnique({ where: { id: clientId } }),
+    // A trashed client takes no new work — 404 rather than a form that would
+    // create an assignment nobody can see.
+    client: await tx.client.findFirst({ where: { id: clientId, deletedAt: null } }),
     services: await tx.service.findMany({ orderBy: { name: "asc" } }),
     employees: await tx.user.findMany({
       where: { divisionId: user.divisionId },
