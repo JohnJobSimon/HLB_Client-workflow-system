@@ -1,11 +1,36 @@
-/* Tailwind entrypoint. The app commits to a single light theme — an internal
-   tool used side by side with spreadsheets, so the surfaces stay white and
-   the status colours keep their meaning. */
+/* Tailwind entrypoint, plus the few global rules that are easier to state once
+   here than to repeat as utilities on every element.
+
+   The app commits to a single light theme — an internal tool used side by side
+   with spreadsheets, so surfaces stay white and the status colours keep their
+   meaning. `color-scheme: light` is what makes that stick: without it, a user
+   whose operating system is in dark mode gets browser-restyled <select>s, date
+   pickers and scrollbars, i.e. dark grey dropdowns sitting on white cards. */
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
 
 body {
   background: #f8fafc; /* slate-50 */
   color: #0f172a; /* slate-900 */
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* One focus treatment for everything reachable by keyboard. Mouse users never
+   see it; keyboard users never lose their place. */
+:focus-visible {
+  outline: 2px solid #4f46e5; /* indigo-600 */
+  outline-offset: 2px;
+}
+
+::selection {
+  background: #e0e7ff; /* indigo-100 */
 }

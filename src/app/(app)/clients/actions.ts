@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { clientSchema } from "@/lib/validation/client";
+import { clientIdSchema, clientSchema } from "@/lib/validation/client";
 import { withAuth } from "@/lib/current-user";
+import { failWith, runAction } from "@/lib/actions";
 
 function emptyToUndefined(value: FormDataEntryValue | null) {
   const str = (value ?? "").toString().trim();
@@ -39,36 +40,52 @@ export async function createClient(formData: FormData) {
   const parsed = parseClientForm(formData);
 
   if (!parsed.success) {
-    redirect(`/clients/new?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+    failWith("/clients/new", parsed.error.issues[0].message);
   }
 
   // RLS also enforces that only managers/supervisors of the division can
   // insert (clients_write_managers) — this is not the only line of defence.
-  await withAuth((tx) => tx.client.create({ data: toClientData(parsed) }));
+  await runAction({ name: "createClient", returnTo: "/clients/new" }, () =>
+    withAuth((tx) => tx.client.create({ data: toClientData(parsed) })),
+  );
 
   revalidatePath("/clients");
+  revalidatePath("/management");
   redirect("/clients");
 }
 
 export async function updateClient(clientId: string, formData: FormData) {
-  const parsed = parseClientForm(formData);
+  const parsedId = clientIdSchema.safeParse(clientId);
+  if (!parsedId.success) {
+    failWith("/clients", parsedId.error.issues[0].message);
+  }
+  const id = parsedId.data;
 
+  const parsed = parseClientForm(formData);
   if (!parsed.success) {
-    redirect(`/clients/${clientId}?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+    failWith(`/clients/${id}`, parsed.error.issues[0].message);
   }
 
-  await withAuth((tx) =>
-    tx.client.update({ where: { id: clientId }, data: toClientData(parsed) }),
+  await runAction({ name: "updateClient", returnTo: `/clients/${id}` }, () =>
+    withAuth((tx) => tx.client.update({ where: { id }, data: toClientData(parsed) })),
   );
 
-  revalidatePath(`/clients/${clientId}`);
-  redirect(`/clients/${clientId}`);
+  revalidatePath(`/clients/${id}`);
+  redirect(`/clients/${id}`);
 }
 
 export async function approveOnboarding(clientId: string) {
-  await withAuth((tx) =>
-    tx.client.update({ where: { id: clientId }, data: { onboardingApproved: true } }),
+  const parsedId = clientIdSchema.safeParse(clientId);
+  if (!parsedId.success) {
+    failWith("/clients", parsedId.error.issues[0].message);
+  }
+  const id = parsedId.data;
+
+  await runAction({ name: "approveOnboarding", returnTo: `/clients/${id}` }, () =>
+    withAuth((tx) => tx.client.update({ where: { id }, data: { onboardingApproved: true } })),
   );
 
-  revalidatePath(`/clients/${clientId}`);
+  revalidatePath(`/clients/${id}`);
+  // The management view counts clients still awaiting approval.
+  revalidatePath("/management");
 }

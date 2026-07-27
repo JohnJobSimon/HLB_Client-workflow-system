@@ -125,3 +125,176 @@ export async function findMyOpenAssignments(
     WHERE a.employee_id = ${employeeId} AND a.status <> 'completed'
     ORDER BY a.priority DESC, a.due_date ASC NULLS LAST`;
 }
+
+// ---------------------------------------------------------------------------
+// Management view (Stage 3)
+// ---------------------------------------------------------------------------
+// Everything the manager/supervisor dashboard needs — headline counts, the
+// overdue list, outstanding documents and workload per employee — in ONE
+// statement. Five separate queries would have been five ~60ms round trips for
+// a page that is checked several times a day.
+//
+// No division filter appears anywhere below: RLS already scopes every one of
+// these tables to the caller's division, so adding one in SQL would duplicate
+// the rule in a second place where it could drift. An employee who reached this
+// page would simply see their own assignments and nobody else's workload.
+
+export interface OverdueAssignment {
+  id: string;
+  clientId: string;
+  clientName: string;
+  serviceName: string;
+  employeeName: string;
+  priority: Priority;
+  dueDate: Date;
+  totalStages: number;
+  completedStages: number;
+  nextStageName: string | null;
+}
+
+export interface OutstandingDocument {
+  id: string;
+  name: string;
+  status: DocumentStatus;
+  assignmentId: string;
+  clientName: string;
+  serviceName: string;
+  employeeName: string;
+}
+
+export interface EmployeeWorkload {
+  employeeId: string;
+  employeeName: string;
+  role: string;
+  openAssignments: number;
+  overdueAssignments: number;
+  urgentAssignments: number;
+  outstandingDocuments: number;
+}
+
+export interface DivisionOverview {
+  openAssignments: number;
+  overdueAssignments: number;
+  urgentAssignments: number;
+  outstandingDocumentCount: number;
+  clientsAwaitingApproval: number;
+  overdue: OverdueAssignment[];
+  outstandingDocuments: OutstandingDocument[];
+  workload: EmployeeWorkload[];
+}
+
+// The lists are capped: the headline tiles carry the true totals, and a manager
+// works through a screenful at a time rather than scrolling a 400-row page.
+const MANAGEMENT_LIST_LIMIT = 50;
+
+export async function findDivisionOverview(
+  tx: Prisma.TransactionClient,
+): Promise<DivisionOverview> {
+  const rows = await tx.$queryRaw<DivisionOverview[]>`
+    WITH open_assignments AS (
+      SELECT a.id,
+             a.client_id,
+             a.employee_id,
+             a.priority,
+             a.due_date,
+             c.name AS client_name,
+             s.name AS service_name,
+             e.name AS employee_name,
+             (a.due_date IS NOT NULL AND a.due_date::date < current_date) AS is_overdue
+      FROM public.assignments a
+      JOIN public.clients  c ON c.id = a.client_id
+      JOIN public.services s ON s.id = a.service_id
+      JOIN public.users    e ON e.id = a.employee_id
+      WHERE a.status <> 'completed'
+    ),
+    -- "Outstanding" is missing or requested: received and under_review are
+    -- documents the firm already holds, so they are not blocking anyone.
+    outstanding_docs AS (
+      SELECT d.id, d.name, d.status, d.assignment_id, o.employee_id,
+             o.client_name, o.service_name, o.employee_name, o.due_date
+      FROM public.documents d
+      JOIN open_assignments o ON o.id = d.assignment_id
+      WHERE d.status IN ('missing', 'requested')
+    )
+    SELECT
+      (SELECT count(*)::int FROM open_assignments) AS "openAssignments",
+      (SELECT count(*)::int FROM open_assignments WHERE is_overdue) AS "overdueAssignments",
+      (SELECT count(*)::int FROM open_assignments WHERE priority = 'urgent') AS "urgentAssignments",
+      (SELECT count(*)::int FROM outstanding_docs) AS "outstandingDocumentCount",
+      (SELECT count(*)::int FROM public.clients WHERE onboarding_approved = false)
+        AS "clientsAwaitingApproval",
+
+      COALESCE((SELECT json_agg(item) FROM (
+        SELECT json_build_object(
+                 'id', o.id,
+                 'clientId', o.client_id,
+                 'clientName', o.client_name,
+                 'serviceName', o.service_name,
+                 'employeeName', o.employee_name,
+                 'priority', o.priority,
+                 'dueDate', o.due_date,
+                 'totalStages',
+                   (SELECT count(*)::int FROM public.stages st WHERE st.assignment_id = o.id),
+                 'completedStages',
+                   (SELECT count(*)::int FROM public.stages st
+                     WHERE st.assignment_id = o.id AND st.status = 'completed'),
+                 'nextStageName',
+                   (SELECT st.name FROM public.stages st
+                     WHERE st.assignment_id = o.id AND st.status <> 'completed'
+                     ORDER BY st."order" LIMIT 1)
+               ) AS item
+        FROM open_assignments o
+        WHERE o.is_overdue
+        ORDER BY o.due_date ASC, o.priority DESC
+        LIMIT ${MANAGEMENT_LIST_LIMIT}
+      ) ordered), '[]'::json) AS overdue,
+
+      COALESCE((SELECT json_agg(item) FROM (
+        SELECT json_build_object(
+                 'id', od.id,
+                 'name', od.name,
+                 'status', od.status,
+                 'assignmentId', od.assignment_id,
+                 'clientName', od.client_name,
+                 'serviceName', od.service_name,
+                 'employeeName', od.employee_name
+               ) AS item
+        FROM outstanding_docs od
+        -- Missing before requested, and the nearest deadline first: that is the
+        -- order a manager would chase them in.
+        ORDER BY od.status ASC, od.due_date ASC NULLS LAST, od.client_name ASC
+        LIMIT ${MANAGEMENT_LIST_LIMIT}
+      ) ordered), '[]'::json) AS "outstandingDocuments",
+
+      -- LEFT JOIN so an employee with nothing on their plate still appears —
+      -- spare capacity is half of what a workload view is for.
+      COALESCE((SELECT json_agg(item) FROM (
+        SELECT json_build_object(
+                 'employeeId', u.id,
+                 'employeeName', u.name,
+                 'role', u.role,
+                 'openAssignments', count(o.id)::int,
+                 'overdueAssignments', (count(o.id) FILTER (WHERE o.is_overdue))::int,
+                 'urgentAssignments', (count(o.id) FILTER (WHERE o.priority = 'urgent'))::int,
+                 'outstandingDocuments',
+                   (SELECT count(*)::int FROM outstanding_docs od WHERE od.employee_id = u.id)
+               ) AS item
+        FROM public.users u
+        LEFT JOIN open_assignments o ON o.employee_id = u.id
+        GROUP BY u.id, u.name, u.role
+        ORDER BY count(o.id) DESC, u.name ASC
+      ) ordered), '[]'::json) AS workload`;
+
+  const overview = rows[0];
+
+  // Timestamps inside json_agg come back as strings, not Date objects — the
+  // driver only maps real timestamp columns. Convert once here so every caller
+  // gets the same Date type it gets from the other queries in this file.
+  return {
+    ...overview,
+    overdue: overview.overdue.map((assignment) => ({
+      ...assignment,
+      dueDate: new Date(assignment.dueDate),
+    })),
+  };
+}
