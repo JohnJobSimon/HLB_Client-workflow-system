@@ -1,0 +1,61 @@
+// The signed-out pages — sign in, request a reset link, choose a new password —
+// share one centred, branded card. Extracted when the password reset flow was
+// added, so the three of them cannot drift into three slightly different
+// versions of the same screen.
+import { Card } from "@/components/ui";
+
+export function AuthShell({
+  title,
+  subtitle,
+  children,
+  footer,
+}: {
+  title: string;
+  subtitle: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex flex-col items-center gap-3">
+          <span
+            aria-hidden
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm"
+          >
+            CW
+          </span>
+          <div className="text-center">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900">{title}</h1>
+            <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
+          </div>
+        </div>
+
+        <Card>{children}</Card>
+
+        {footer && <div className="mt-6 text-center text-xs text-slate-400">{footer}</div>}
+      </div>
+    </main>
+  );
+}
+
+// Same shape as the in-app Alert, but these pages are rendered outside the
+// (app) layout and only ever need these two tones.
+export function AuthNotice({
+  tone,
+  children,
+}: {
+  tone: "error" | "success";
+  children: React.ReactNode;
+}) {
+  const toneClass =
+    tone === "error"
+      ? "border-rose-200 bg-rose-50 text-rose-800"
+      : "border-emerald-200 bg-emerald-50 text-emerald-800";
+
+  return (
+    <p role="alert" className={`rounded-lg border px-3 py-2 text-sm ${toneClass}`}>
+      {children}
+    </p>
+  );
+}

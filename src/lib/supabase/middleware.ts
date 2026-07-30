@@ -15,7 +15,14 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { USER_ID_HEADER, USER_SIG_HEADER, signUserId } from "@/lib/auth-forward";
 
-const PUBLIC_PATHS = ["/login"];
+// Reachable without a session, by necessity: someone who has forgotten their
+// password has no session to arrive with, and /auth/confirm is the route that
+// turns their emailed token into one.
+//
+// /reset-password is deliberately NOT here. By the time it renders,
+// /auth/confirm has established a session, so the ordinary gate below is what
+// keeps a stranger off the page that sets a password.
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/robots.txt"];
 
 export { USER_ID_HEADER, USER_SIG_HEADER };
 

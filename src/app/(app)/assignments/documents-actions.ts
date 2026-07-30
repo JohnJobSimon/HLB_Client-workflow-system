@@ -6,10 +6,16 @@ import {
   documentStatusUpdateSchema,
   documentUploadSchema,
 } from "@/lib/validation/document";
-import { withAuth } from "@/lib/current-user";
+import { getAuthUserId, withAuth } from "@/lib/current-user";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { failWith, runAction } from "@/lib/actions";
 import { logWarn } from "@/lib/logger";
+import {
+  RATE_LIMITS,
+  bucketFor,
+  consumeRateLimit,
+  retryAfterMessage,
+} from "@/lib/rate-limit";
 
 export async function addDocument(assignmentId: string, formData: FormData) {
   const returnTo = `/assignments/${assignmentId}`;
@@ -74,6 +80,18 @@ export async function uploadDocumentFile(
   });
   if (!parsed.success) {
     failWith(returnTo, parsed.error.issues[0].message);
+  }
+
+  // A resource limit, not a credential one: each upload is up to 25 MB of
+  // billed storage and a Storage API call. Thirty an hour is far more than a
+  // person attaching statements to an assignment will ever need, and it bounds
+  // what a stuck retry loop — or a compromised session — can cost.
+  const userId = await getAuthUserId();
+  const limit = await consumeRateLimit(bucketFor.upload(userId), RATE_LIMITS.upload);
+
+  if (!limit.allowed) {
+    logWarn("Document upload throttled", { userId, assignmentId: parsed.data.assignmentId });
+    failWith(returnTo, retryAfterMessage(limit.retryAfterSeconds));
   }
 
   const { file } = parsed.data;

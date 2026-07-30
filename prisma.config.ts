@@ -9,6 +9,16 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Migrations go over DIRECT_URL when it is set, and only fall back to
+    // DATABASE_URL when it is not.
+    //
+    // This is what DIRECT_URL was always for, but nothing read it until now.
+    // It matters from the moment production exists: DATABASE_URL there is the
+    // transaction pooler (port 6543), and PgBouncer in transaction mode hands
+    // out a different backend per transaction, which breaks the session-level
+    // advisory lock `prisma migrate` takes to stop two deploys migrating at
+    // once. Pointing migrations at the direct connection avoids ever finding
+    // that out during a release.
+    url: process.env["DIRECT_URL"] ?? process.env["DATABASE_URL"],
   },
 });
