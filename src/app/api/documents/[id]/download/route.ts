@@ -4,9 +4,10 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { unstable_rethrow } from "next/navigation";
-import { withAuth } from "@/lib/current-user";
+import { getAuthUserId, withAuth } from "@/lib/current-user";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
-import { logError } from "@/lib/logger";
+import { logError, logWarn } from "@/lib/logger";
+import { RATE_LIMITS, bucketFor, consumeRateLimit } from "@/lib/rate-limit";
 
 const documentIdSchema = z.uuid();
 
@@ -22,6 +23,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
+    // Each call mints a signed URL, so this endpoint is the one place where a
+    // loop — a runaway script, a stuck client — turns into Storage API calls
+    // and egress. Bounded per user rather than per IP because the caller is
+    // always authenticated by the time we get here.
+    const userId = await getAuthUserId();
+    const limit = await consumeRateLimit(bucketFor.download(userId), RATE_LIMITS.download);
+
+    if (!limit.allowed) {
+      logWarn("Document download throttled", { userId, documentId: parsed.data });
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+      );
+    }
+
     // Trashed work is unreachable here too: a document whose assignment (or
     // whose assignment's client) is in the trash 404s like any other document
     // the caller cannot see.

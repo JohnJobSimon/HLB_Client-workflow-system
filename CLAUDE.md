@@ -487,3 +487,171 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     (4/5/6/4), and `next build` type-checks clean.
   - **Not done deliberately:** no auto-emptying of the trash on a timer, and no
     trash for documents or stages (they belong to an assignment and go with it).
+- [x] Launch hardening: rate limiting, headers, password reset (2026-07-30)
+  Prompted by a SaaS launch checklist. Most of it did not apply — this is an
+  invite-only internal tool with no billing and no marketing site, so analytics,
+  SEO, OpenGraph, Stripe and the launch-post items were dropped, and the SEO
+  section was **inverted**: the firm's client list must never be indexed.
+  Six items were real and are done below; four need a person and are listed at
+  the end.
+
+  1. **Rate limiting — there was none, anywhere.** A password could be guessed
+     as fast as the network allowed. The reason Supabase's own limiter does not
+     cover this is worth writing down: it is per-IP, and sign-in runs in a
+     *server action*, so every attempt reaches Supabase from a Vercel function's
+     address. It cannot distinguish an attacker's thousand guesses from ordinary
+     traffic, and if it ever did trip it would lock out the whole firm at once.
+     - Counters live in Postgres (`rate_limit_events`, migration
+       `20260728100000`), not memory. An in-process Map divides the real limit by
+       an unknown instance count — and this codebase has already been bitten by
+       the subtler version, where a server action and the render after it are
+       bundled into different module layers and a module-level Map is
+       instantiated twice inside one process (see the profile cache). Not Redis:
+       a second datastore and a paid dependency, against the standing "no
+       caching layer" rule.
+     - The table is owner-only: grants revoked explicitly (the 20260724102000
+       default privileges would otherwise hand it to `authenticated` like every
+       other future table) **and** RLS on with no policies. It is reached through
+       the plain Prisma client rather than `withRLS()`, because the login path
+       has no user id yet.
+     - Budgets: 5 failures per email and 20 per IP in 15 minutes for login;
+       3 per email and 15 per IP for password resets; 30 uploads and 120
+       downloads per user per hour, which are resource limits rather than
+       credential ones (an upload is billed storage, a download is a signed-URL
+       call).
+     - **Login records only failures, and clears the email budget on success.**
+       Otherwise signing in correctly every morning would eventually lock you
+       out, and a user who fumbles a password four times and then gets it right
+       would spend the next quarter hour one typo from a lockout. The IP bucket
+       is deliberately *not* cleared — it exists to bound a spray across many
+       accounts, and one success does not speak to that.
+     - Old rows are deleted by the same statement that counts them (disjoint
+       WHERE clauses on one snapshot), so the table stays proportional to current
+       activity with no scheduled job.
+     - No fail-open path. The limiter shares the database every page needs, so
+       "limiter unavailable" and "app unavailable" are the same outage.
+     - `scripts/check-rate-limits.ts` — 14 checks, all pass. The ones that matter
+       are the controls: that *checking* records nothing but three recorded hits
+       do exhaust the same budget (so the first assertion cannot pass by
+       measuring nothing), and that `authenticated` is refused on this table
+       while still reading `clients` fine (so the denial is the grants, not a
+       broken `withRLS`).
+     - **Verified end to end in the browser too**, which is what caught that the
+       first two attempts I thought had submitted had not: six wrong passwords
+       against a non-existent address, and the sixth landed on
+       `/login?error=throttled&wait=15` reading "Too many attempts. Please try
+       again in 15 minutes." Probe rows deleted afterwards.
+     - Gotcha worth keeping: ES imports are hoisted above the `dotenv` calls at
+       the top of a script, so a static `import { prisma }` constructs the client
+       before `DATABASE_URL` exists and fails with `database "johnjobsimon" does
+       not exist`. The check scripts load those modules inside `main()`. `tsx`
+       compiles these as CJS, so top-level await is not available either.
+
+  2. **Security headers — none were set.** `next.config.ts` had only
+     `devIndicators`. Added HSTS (a year, subdomains, no `preload` — that commits
+     the apex domain and is the firm's call), `X-Content-Type-Options`,
+     `Referrer-Policy`, `Permissions-Policy`, `X-Robots-Tag`, `X-Frame-Options`,
+     and CSP split in two on purpose:
+     - **Enforced:** only what cannot break a page — `frame-ancestors 'none'`,
+       `base-uri`, `object-src`, `form-action`. `frame-ancestors` is the one that
+       mattered: the app was framable by any site, so a signed-in manager could
+       be walked onto "Delete permanently" under an invisible overlay.
+     - **Report-only:** the full policy, including `connect-src` limited to self
+       plus the Supabase origin, which is the directive that would surface an
+       exfiltration attempt. `script-src` keeps `'unsafe-inline'` because Next
+       inlines its hydration bootstrap; removing it means nonces stamped by the
+       proxy, which is the next step and not this one. Written down rather than
+       left implied, so the policy is not mistaken for finished.
+
+  3. **noindex, in three places** — `src/app/robots.ts` (disallow everything),
+     the `X-Robots-Tag` header on every response, and `robots` in the root
+     layout's metadata. Three because they answer different questions: the file
+     is advisory and only for crawlers that ask, the header binds, the meta tag
+     is what a crawler already holding the HTML reads. `/robots.txt` had to join
+     the proxy's public paths or it would 302 to `/login`.
+
+  4. **Password reset — it did not exist.** A user who forgot their password
+     needed an admin in the Supabase dashboard. Now `/forgot-password` →
+     `/auth/confirm` → `/reset-password`.
+     - `/auth/confirm` handles **both** link shapes, `token_hash`+`type` and a
+       PKCE `code`, because which one Supabase sends depends on project
+       configuration and a reset flow that works for only one of them is worse
+       than one that works for neither.
+     - No account enumeration: the request page says the same thing whether the
+       address exists, sending failed, or the request was throttled. All three
+       are logged.
+     - 12-character minimum, no composition rules — length is what resists
+       guessing, and character classes mostly produce "Password1!".
+     - `signOut()` after a successful change, which defaults to global scope and
+       revokes every refresh token. If the reset was prompted by a suspicion
+       someone else had the old password, leaving their session alive defeats the
+       exercise.
+     - `/reset-password` is deliberately **not** a public path: by the time it
+       renders, `/auth/confirm` has established a session, so the ordinary gate
+       is what keeps a stranger off the page that sets a password. The page
+       re-checks anyway.
+     - New `NEXT_PUBLIC_SITE_URL`, because the reset link is the one place the
+       app must know its own origin. Deriving it from the `Host` header would let
+       a request carrying `Host: evil.example` produce a reset link pointing
+       there. Supabase's redirect allow-list blocks that independently, so the
+       two fail closed together; the variable stops us asking for the wrong thing
+       at all. Falls back to the header in dev only.
+
+  - **Bug found while verifying item 4: an open redirect, real, fixed.**
+    `safeInternalPath()` rejected a leading `//` — the obvious check — and that
+    is not enough. The WHATWG URL parser treats a backslash as a slash for
+    http(s) URLs, so `next=/\evil.example` resolved through
+    `new URL(next, request.url)` to `http://evil.example/`. Confirmed in node
+    before fixing. Tab and newline are stripped before parsing and smuggle the
+    same payload. The fix stops guessing at forbidden prefixes and uses the
+    parser as the authority: resolve against a throwaway origin, require the
+    origin to come back unchanged, and return the path rebuilt from the parsed
+    parts. Worst possible placement for this bug — the confirm route is exactly
+    where a visitor is expecting to be asked for a new password.
+  - `scripts/check-auth-flow.ts` — 24 checks, all pass: who can reach what
+    without a session (with `/login` reachable as the control), `/auth/confirm`
+    refusing an unverifiable token, the nine hostile `next` payloads including
+    the backslash regression, two legitimate paths as controls, and the headers
+    present on all three new routes.
+  - **Rollback plan written** (README, "Rolling back"). Vercel promotes an older
+    deployment instantly; migrations do not come with it, and there is no
+    `migrate rollback`. The rule: every migration must leave the previous
+    deployment working — nullable or defaulted columns, no renames or drops of
+    anything shipped code reads, a rename is two deploys.
+  - `scripts/cleanup-rls-test-data.ts` for the pre-production fixtures: reports
+    what it found and deletes nothing without `--confirm`, removes Storage
+    objects before rows (the trash purge's lesson — Storage authorises a path via
+    the assignment, so deleting the row first orphans the files), deletes the
+    `public.users` rows explicitly because there is no FK to `auth.users` and the
+    sync trigger only fires on INSERT, and re-checks that everything is gone.
+    Dry run verified: finds 2 divisions, 1 client, 1 assignment, 3 profiles,
+    3 auth accounts, 1 storage object. **Deliberately not run** — the
+    verification scripts still need those fixtures.
+  - Also: `AuthShell` extracted so the three signed-out pages cannot drift, and
+    a "Forgot your password?" link added to the login card.
+  - **Verified after all of it:** `next build` type-checks clean;
+    `scripts/check-rls-multi-user.ts` passes in full (both layers, all three
+    employees, including the signed-URL download through the new limiter);
+    `check-rate-limits.ts` and `check-auth-flow.ts` pass. The
+    `rate_limit_events` migration has been applied to the dev database.
+  - **Still needs a person, cannot be done from here:**
+    1. **Test a database restore.** Backups exist; a backup never restored is not
+       a backup. Restore into a scratch project and confirm the data returns.
+       This is the largest remaining risk to the firm's records.
+    2. **Email provider + SPF/DKIM/DMARC.** Supabase's default SMTP is a few
+       messages an hour from a Supabase address. Both invites and the new reset
+       flow depend on it, so on the default sender they will rate-limit or land
+       in spam. README step 5.
+    3. **The Vercel deploy and its smoke test**, including the reset flow end to
+       end — the one flow that cannot be verified locally, because it needs an
+       email to actually arrive.
+    4. **Walk a real person through onboarding** (invite → credentials →
+       `/dashboard`); only scripts have ever done it.
+    Plus the standing pre-production items: `AUTH_FORWARD_SECRET` and
+    `NEXT_PUBLIC_SITE_URL` in Vercel, run the cleanup script, and re-run the
+    locality and due-date checks against the transaction pooler.
+  - **Considered and not done:** error alerting (Sentry — logs are structured but
+    pull-only, so nobody is told), uptime monitoring, dependency scanning, a
+    favicon (there is no `public/` directory at all, so `/favicon.ico` 404s),
+    `loading.tsx` skeletons, an upload MIME allowlist, and the ESLint flat-config
+    crash. All are "should", none are blocking.

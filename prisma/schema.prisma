@@ -185,3 +185,18 @@ model Document {
   @@index([assignmentId])
   @@map("documents")
 }
+
+// Rate limiting: one row per attempt, counted within a time window.
+// Declared here only so the schema matches the database — nothing reads it
+// through Prisma's query API. Every access is hand-written SQL in
+// src/lib/rate-limit.ts, because the check and the record have to be one
+// statement to cost one round trip. Access rules live in the migration
+// (20260728100000): owner-only, no grants, RLS on with no policies.
+model RateLimitEvent {
+  id         BigInt   @id @default(autoincrement())
+  bucket     String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([bucket, occurredAt(sort: Desc)], map: "rate_limit_events_bucket_occurred_at")
+  @@map("rate_limit_events")
+}
