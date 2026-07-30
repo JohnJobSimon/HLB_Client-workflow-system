@@ -6,6 +6,11 @@
 // is remote (~60ms per round trip), so the statement *count* per page is the
 // number that matters, and counting it beats reasoning about it —
 // scripts/check-round-trips.ts reads this file. Off unless the variable is set.
+//
+// Development only, deliberately: a serverless filesystem is read-only outside
+// /tmp, so if this variable ever made it into the production environment the
+// write would throw on every single query. Ignoring it there is safer than
+// trusting nobody will paste the whole env file into Vercel.
 import { appendFileSync } from "node:fs";
 import { PrismaClient } from "../../generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -14,7 +19,8 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 
-const queryLogPath = process.env.PRISMA_QUERY_LOG;
+const queryLogPath =
+  process.env.NODE_ENV === "production" ? undefined : process.env.PRISMA_QUERY_LOG;
 
 export const prisma =
   globalForPrisma.prisma ??

@@ -1,70 +1,70 @@
+import Link from "next/link";
 import { login } from "./actions";
-import { Button, Card, Field, inputClass } from "@/components/ui";
+import { AuthNotice, AuthShell } from "@/components/AuthShell";
+import { Button, Field, inputClass } from "@/components/ui";
+
+// "wait" carries the throttle window in whole minutes. It is read back off the
+// URL, so it is treated as untrusted: anything that is not a small positive
+// number falls back to the generic wording rather than being echoed into the
+// page.
+function throttleMessage(wait?: string): string {
+  const minutes = Number(wait);
+
+  return Number.isInteger(minutes) && minutes > 0 && minutes <= 120
+    ? `Too many attempts. Please try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`
+    : "Too many attempts. Please try again later.";
+}
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; wait?: string; reset?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, wait, reset } = await searchParams;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-3">
-          <span
-            aria-hidden
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm"
-          >
-            CW
-          </span>
-          <div className="text-center">
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">Client Workflow</h1>
-            <p className="mt-0.5 text-sm text-slate-500">Sign in to continue</p>
-          </div>
-        </div>
-
-        <Card>
-          <form action={login} className="flex flex-col gap-4 p-6">
-            {error && (
-              <p
-                role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-              >
-                {error === "credentials"
-                  ? "Invalid email or password."
-                  : "Please fill in both fields."}
-              </p>
-            )}
-            <Field label="Email">
-              <input
-                type="email"
-                name="email"
-                required
-                autoFocus
-                autoComplete="email"
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Password">
-              <input
-                type="password"
-                name="password"
-                required
-                autoComplete="current-password"
-                className={inputClass}
-              />
-            </Field>
-            <Button type="submit" className="mt-1 w-full">
-              Sign in
-            </Button>
-          </form>
-        </Card>
-
-        <p className="mt-6 text-center text-xs text-slate-400">
-          Accounts are created by a manager — there is no self-signup.
-        </p>
-      </div>
-    </main>
+    <AuthShell
+      title="Client Workflow"
+      subtitle="Sign in to continue"
+      footer="Accounts are created by a manager — there is no self-signup."
+    >
+      <form action={login} className="flex flex-col gap-4 p-6">
+        {reset === "done" && (
+          <AuthNotice tone="success">
+            Your password has been changed. Sign in with it below.
+          </AuthNotice>
+        )}
+        {error && (
+          <AuthNotice tone="error">
+            {error === "credentials"
+              ? "Invalid email or password."
+              : error === "throttled"
+                ? throttleMessage(wait)
+                : "Please fill in both fields."}
+          </AuthNotice>
+        )}
+        <Field label="Email">
+          <input type="email" name="email" required autoFocus autoComplete="email" className={inputClass} />
+        </Field>
+        <Field label="Password">
+          <input
+            type="password"
+            name="password"
+            required
+            autoComplete="current-password"
+            className={inputClass}
+          />
+        </Field>
+        <Button type="submit" className="mt-1 w-full">
+          Sign in
+        </Button>
+        <Link
+          href="/forgot-password"
+          className="text-center text-sm text-indigo-600 hover:text-indigo-700 hover:underline"
+        >
+          Forgot your password?
+        </Link>
+      </form>
+    </AuthShell>
   );
 }
