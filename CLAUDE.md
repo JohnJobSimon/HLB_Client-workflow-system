@@ -923,3 +923,98 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     existing single-statement `findAssignmentDetail`. Saving a note is one
     transaction of two statements (the permission read, then the update), and
     it revalidates only the assignment page.
+- [x] Full service catalog: 21 services in 3 categories (2026-07-31)
+  The catalog went from the single "Accounting" placeholder to the firm's real
+  service list. **Every stage list except Accounting & Bookkeeping's is a draft
+  default and is marked as such in `prisma/seed.ts` — they have not been
+  confirmed with the manager and are expected to change.**
+
+  - **Count: 21, not 20.** The list as supplied has 8 accounting, 5 tax
+    consultancy and 8 business consultancy services, which is 21 — the "20" in
+    the request is one short of its own list. Seeded all 21 as written, since
+    the itemised list is the specific thing and the total was the summary of it.
+    Worth settling with the manager which count is right, in case an item on
+    the list is one that was meant to be dropped.
+  - **"Accounting" was renamed, not replaced** (`renameLegacyAccountingService()`
+    runs before the upserts). Five existing assignments reference that service
+    by id; upserting the new name on its own would have inserted a 22nd row and
+    left them under the old one. Its stages (Data Entry → Review → MIS) are
+    untouched — it is the only list the brief confirms.
+  - **A migration *and* a seed change, and the split is the point.** Expanding
+    the catalog is data and lives entirely in `prisma/seed.ts`, which is how
+    services and stage templates have always been created. The one thing a seed
+    cannot do is add a column, so migration `20260731140000_service_category`
+    creates the `ServiceCategory` enum (`accounting` / `tax_consultancy` /
+    `business_consultancy`) and adds `services.category`, NOT NULL defaulted to
+    `accounting`. Defaulted rather than nullable so no read has to handle a
+    missing category, and it backfills the one pre-existing row correctly.
+    Satisfies the rollback rule: nothing dropped or renamed, and the previous
+    deployment neither selects nor writes the column.
+  - **No new policy, no new grants.** `services` is catalog data covered by
+    `services_select_authenticated` (20260724101500), and 20260724102000 granted
+    on the *table*, which covers columns added later. The category is grouping
+    only — it carries no access rule and no workflow behaviour.
+  - **Stage generation is unchanged.** `createAssignment` still copies the
+    service's `stage_templates` rows into Stages in one transaction. Nothing in
+    that path knows about categories, and nothing about it was edited.
+  - **The seed is idempotent and converging**, which matters because these lists
+    are going to be revised: services upsert by name, templates by
+    (serviceId, order), and templates past the end of a list are deleted, so
+    shortening a list does not leave a trailing stage behind. Re-running it a
+    second time produced the same 21/78 with no rename and no drift.
+  - **Category is stored but not yet shown.** The service dropdown on
+    `/assignments/new` is still a flat `orderBy: name`. Grouping a 21-item
+    select by category is the obvious next UI step and was deliberately left
+    out — the request was to make grouping possible, not to do it.
+  - **Verified against the real database and in the browser** as the test
+    manager: all 21 rows present with the right category and the exact stage
+    lists in order (78 templates total); the renamed row still carries its 5
+    assignments; the dropdown offers all 21; and creating an assignment on
+    "Liquidation/De-registration" auto-generated Application → Clearance
+    Collection → Filing → Deregistered, 0 of 4 complete. Throwaway assignment
+    deleted afterwards. `next build` type-checks clean, no console errors, and
+    no server errors after sign-in (the `refresh_token_not_found` lines in the
+    dev log predate it — a stale cookie from an earlier session).
+  - **Not done:** the category is not surfaced anywhere in the UI yet, and the
+    draft stage lists still need the manager's review. *(Grouping the dropdown
+    was done immediately after — see the next entry.)*
+- [x] Service dropdown grouped by category (2026-07-31)
+  The UI half of the catalog expansion. One select changed; no query cost, no
+  new access rule, nothing else touched.
+
+  - **`<optgroup>`, not disabled heading options.** The browser renders a real
+    group whose label cannot be selected, and a screen reader announces it with
+    each option — a disabled `<option>` styled as a heading is a selectable
+    control pretending not to be one.
+  - **`src/lib/service-category.ts`** holds the labels and the order, because
+    the enum value (`tax_consultancy`) is not what a person reads and the next
+    page to show a category must not spell it differently. `groupByCategory()`
+    is generic over `{ category }` rather than taking a Service row, so a caller
+    can select only the columns it renders — which `/assignments/new` now does
+    (`id`, `name`, `category`).
+  - **Category order is the firm's, not alphabetical**: Accounting (8), Tax
+    Consultancy (5), Business Consultancy (8) — most work to least. Alphabetical
+    would put Business Consultancy second. Within a group the order is still the
+    query's `name asc`. `CATEGORY_ORDER` is derived from the label map and typed
+    as the enum, so adding a category to the schema without labelling it is a
+    type error rather than a service that silently disappears from the dropdown.
+    Empty categories are dropped, so an unused service line shows no heading.
+  - **Verified in the browser** signed in as the test manager: the select
+    contains exactly three `<optgroup>`s in that order with 8 / 5 / 8 options,
+    21 total, and still defaults to Accounting & Bookkeeping. Submitting through
+    the grouped select still creates the assignment and its stages from the
+    template (Accounting Supervision → Review Setup → Periodic Review →
+    Sign-off); the throwaway rows were deleted and the assignment count is back
+    to its original 5. `next build` type-checks clean, no console errors.
+  - **Gotcha, again, and worth the sharper note this time** — the icons entry
+    already records that `computer` clicks use screenshot coordinates. What it
+    does not say is that the two spaces can differ *mid-session*: here the
+    viewport was 1280x800 while the screenshot came back 688x430 (~1.86x), and
+    clicks at either coordinate space missed the submit button while still
+    landing somewhere live, which created two assignments on the wrong service
+    before it was noticed. Check the reported screenshot size against the
+    reported viewport size before clicking, and confirm the effect rather than
+    assuming a click that produced no navigation did nothing.
+  - A native select's open popup is drawn by the OS and does not appear in
+    screenshots, so the grouping was verified from the DOM rather than a
+    picture.

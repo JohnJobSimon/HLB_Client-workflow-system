@@ -42,6 +42,15 @@ enum DocumentStatus {
   under_review
 }
 
+// The firm's three service lines. Grouping only — it carries no access rule
+// and no workflow behaviour; a service's stages come from its StageTemplate
+// rows regardless of category.
+enum ServiceCategory {
+  accounting
+  tax_consultancy
+  business_consultancy
+}
+
 model Division {
   id    String @id @default(uuid())
   name  String @unique
@@ -101,9 +110,14 @@ model Client {
 // Catalog of service types (Accounting, VAT, Corporate Tax, ESR, Company Formation, ...).
 // Each service owns a fixed, ordered stage template used to generate an
 // assignment's stages at creation time (see StageTemplate).
+// The catalog itself is seed data — see prisma/seed.ts for the 21 services.
 model Service {
-  id   String @id @default(uuid())
-  name String @unique
+  id       String          @id @default(uuid())
+  name     String          @unique
+  // Which of the firm's three service lines this belongs to, so the UI can
+  // group a 21-item dropdown. Defaulted rather than nullable so every row has
+  // a category without the reads having to handle a missing one.
+  category ServiceCategory @default(accounting)
 
   stageTemplates StageTemplate[]
   assignments    Assignment[]
