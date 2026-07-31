@@ -655,3 +655,68 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     favicon (there is no `public/` directory at all, so `/favicon.ico` 404s),
     `loading.tsx` skeletons, an upload MIME allowlist, and the ESLint flat-config
     crash. All are "should", none are blocking.
+- [x] Semantic colour tokens: black primary, warm neutrals (2026-07-31)
+  Prompted by a look at an older project of mine (`money-leaks-detector`) whose
+  UI reads better. The portable part of that was not any particular colour but
+  the fact that its colours are *named by meaning* and declared once. This entry
+  is that change only — no new functionality, no layout changes, no new
+  dependency.
+
+  - **The problem.** Every colour was a literal Tailwind palette class —
+    `text-slate-500`, `bg-indigo-600`, `ring-rose-200` — repeated across 19
+    files, 119 occurrences. A colour was defined in as many places as it was
+    used, so changing one meant grepping and hoping, and the same idea ("this is
+    finished work") was already spelled differently depending on the page.
+  - **The scheme.** Declared once in `src/app/globals.css`, which now opens with
+    a comment block explaining the whole system and annotates every token:
+    - **Neutrals: warm grey (`stone` values), replacing blue-tinted `slate`.**
+      Named by role rather than lightness — `canvas` / `surface` /
+      `surface-muted`, `border` / `border-subtle` / `border-strong`, `ink` /
+      `ink-muted` / `ink-subtle` — so a component asks for "the muted text
+      colour" and cannot pick the wrong step of a scale. Warm because the status
+      colours are the only things that should read as coloured, and a neutral
+      with a blue cast quietly competes with the sky-blue "in review" state.
+    - **Primary is black (`#111111`)**, replacing indigo: filled buttons, the
+      brand mark, the active nav link. Deliberately achromatic — actions are the
+      most frequent coloured thing on screen, and giving them a hue would put a
+      fifth colour in competition with the four that carry status meaning.
+    - **Four status families** — `success` emerald (done), `warning` amber
+      (approaching), `info` sky (in flight), `destructive` rose (late or wrong,
+      unchanged) — each with the same four members, `<name>` / `-soft` /
+      `-border` / `-text`. The split exists because a badge is always the same
+      recipe (soft background, matching ring, strong text), and hand-mixing
+      those three from a raw palette is exactly how the old code drifted.
+    - A colour means one thing and is never spent on anything else. That rule is
+      written at the top of `globals.css`, because it is the part that decays.
+  - **Every hardcoded palette class is gone from the app**: `ui.tsx`,
+    `NavLinks`, `AuthShell`, the `(app)` layout and all page components now
+    reference tokens only. Verified by sweep — `grep -rE
+    "(slate|indigo|rose|emerald|amber|blue|sky|gray|zinc|stone)-[0-9]|bg-white|
+    text-white" src --include="*.tsx"` returns nothing. Future colour changes
+    touch one file.
+  - **`@theme static`, not a bare `@theme`.** Found by measuring rather than
+    assuming: with a plain `@theme`, Tailwind emits only the variables some
+    generated utility happens to reference, and `--color-warning`,
+    `--color-info` and `--color-destructive` were **absent from the cascade**
+    because no solid fill of those three is used anywhere yet. That defeats two
+    things this file is for — the palette being inspectable in devtools, and
+    plain CSS being able to say `var(--color-…)`. `static` emits all of them;
+    re-checked and all 29 are present.
+  - **One real consequence of black, fixed rather than shipped.** Standalone
+    links (the document Download link, "Forgot your password?", "Back to sign
+    in") were indigo, which is what made them look like links; in black they are
+    indistinguishable from the text beside them. Those now carry a persistent
+    underline. Conversely, list-row title links kept `hover:underline` but lost
+    their hover colour change — `text-ink` (#1c1917) to `text-primary` (#111111)
+    is imperceptible, so it was dead code pretending to be an affordance.
+  - **Verified in the browser**, not just built: all 29 tokens resolve in the
+    live cascade; the five badge recipes (completed / in progress / requested /
+    missing / pending) each resolve to the right background, text and ring; the
+    login page renders with the warm canvas, black brand mark and button, and a
+    real rose error notice. `next build` compiles and type-checks clean; no
+    console or server errors. The signed-in pages were not clicked through —
+    that needs credentials — but they use only the primitives verified above.
+  - **Deliberately not done:** the rest of what that scan turned up — an icon
+    set (`lucide-react`), the `Geist` webfont, a larger type scale and card
+    padding, tinted-icon tiles. Those are follow-on UI work, not the colour
+    scheme, and none of them were asked for here.

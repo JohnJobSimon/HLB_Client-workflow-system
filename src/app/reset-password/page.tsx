@@ -49,7 +49,7 @@ export default async function ResetPasswordPage({
             className={inputClass}
           />
         </Field>
-        <p className="-mt-1 text-xs text-slate-500">
+        <p className="-mt-1 text-xs text-ink-muted">
           At least {MIN_PASSWORD_LENGTH} characters. Length matters more than symbols — a short
           phrase you will remember beats a scrambled word you will not.
         </p>

@@ -71,9 +71,9 @@ export default async function AssignmentDetailPage({
           </span>
         }
         action={
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="rounded-xl border border-border bg-surface px-4 py-3 shadow-sm">
             <ProgressBar percent={progress} />
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-xs text-ink-muted">
               {completedStages} of {assignment.stages.length} stages complete
             </p>
           </div>
@@ -84,7 +84,7 @@ export default async function AssignmentDetailPage({
 
       <Card className="mb-6">
         <CardHeader title="Stages" subtitle="Set from the service's fixed template" />
-        <ol className="divide-y divide-slate-100">
+        <ol className="divide-y divide-border-subtle">
           {assignment.stages.map((stage, index) => {
             const updateStatus = updateStageStatus.bind(null, assignment.id, stage.id);
             const done = stage.status === "completed";
@@ -96,19 +96,19 @@ export default async function AssignmentDetailPage({
                 <div className="flex min-w-0 items-center gap-3">
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                      done ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                      done ? "bg-success-soft text-success-text" : "bg-surface-muted text-ink-muted"
                     }`}
                   >
                     {done ? "✓" : index + 1}
                   </span>
                   <span
-                    className={`text-sm font-medium ${done ? "text-slate-500" : "text-slate-900"}`}
+                    className={`text-sm font-medium ${done ? "text-ink-muted" : "text-ink"}`}
                   >
                     {stage.name}
                   </span>
                   {/* completedAt arrives as a string: it comes out of json_agg, not a column. */}
                   {stage.completedAt && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-ink-subtle">
                       {new Date(stage.completedAt).toLocaleDateString()}
                     </span>
                   )}
@@ -136,7 +136,7 @@ export default async function AssignmentDetailPage({
               : `${outstandingDocuments} of ${assignment.documents.length} still outstanding`
           }
         />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {assignment.documents.map((document) => {
             const updateStatus = updateDocumentStatus.bind(null, assignment.id, document.id);
             const uploadFile = uploadDocumentFile.bind(null, assignment.id, document.id);
@@ -145,12 +145,15 @@ export default async function AssignmentDetailPage({
                 key={document.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
               >
-                <span className="text-sm font-medium text-slate-900">{document.name}</span>
+                <span className="text-sm font-medium text-ink">{document.name}</span>
                 <div className="flex flex-wrap items-center gap-3">
                   {document.fileUrl && (
                     <a
                       href={`/api/documents/${document.id}/download`}
-                      className="text-sm font-medium text-indigo-600 hover:text-indigo-800 hover:underline"
+                      // A standalone link needs an underline now that the
+                      // action colour is black: colour alone no longer
+                      // distinguishes it from the text beside it.
+                      className="text-sm font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
                       target="_blank"
                       rel="noreferrer"
                     >
@@ -182,7 +185,7 @@ export default async function AssignmentDetailPage({
         </ul>
         <form
           action={addDocumentWithId}
-          className="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50/60 p-4"
+          className="flex flex-wrap gap-2 border-t border-border bg-surface-muted/60 p-4"
         >
           <input
             name="name"
