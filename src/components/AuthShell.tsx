@@ -16,24 +16,24 @@ export function AuthShell({
   footer?: React.ReactNode;
 }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-3">
           <span
             aria-hidden
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm"
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-sm"
           >
             CW
           </span>
           <div className="text-center">
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">{title}</h1>
-            <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
+            <h1 className="text-lg font-semibold tracking-tight text-ink">{title}</h1>
+            <p className="mt-0.5 text-sm text-ink-muted">{subtitle}</p>
           </div>
         </div>
 
         <Card>{children}</Card>
 
-        {footer && <div className="mt-6 text-center text-xs text-slate-400">{footer}</div>}
+        {footer && <div className="mt-6 text-center text-xs text-ink-subtle">{footer}</div>}
       </div>
     </main>
   );
@@ -50,8 +50,8 @@ export function AuthNotice({
 }) {
   const toneClass =
     tone === "error"
-      ? "border-rose-200 bg-rose-50 text-rose-800"
-      : "border-emerald-200 bg-emerald-50 text-emerald-800";
+      ? "border-destructive-border bg-destructive-soft text-destructive-text"
+      : "border-success-border bg-success-soft text-success-text";
 
   return (
     <p role="alert" className={`rounded-lg border px-3 py-2 text-sm ${toneClass}`}>

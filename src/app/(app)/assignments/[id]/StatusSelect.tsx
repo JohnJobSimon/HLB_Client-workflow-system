@@ -33,7 +33,7 @@ export function StatusSelect({
       onChange={(event) => event.currentTarget.form?.requestSubmit()}
     >
       {options.map((option) => (
-        <option key={option} value={option} className="bg-white text-slate-900">
+        <option key={option} value={option} className="bg-surface text-ink">
           {option.replace(/_/g, " ")}
         </option>
       ))}

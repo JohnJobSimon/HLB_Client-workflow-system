@@ -66,17 +66,17 @@ export default async function ClientsPage({
           title={q ? `Results for “${q}”` : "All clients"}
           subtitle={`${clients.length} ${clients.length === 1 ? "client" : "clients"}`}
         />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {clients.map((client) => (
             <li key={client.id} className={`flex items-center justify-between gap-4 ${rowClass}`}>
               <div className="min-w-0">
                 <Link
                   href={`/clients/${client.id}`}
-                  className="font-medium text-slate-900 hover:text-indigo-700 hover:underline"
+                  className="font-medium text-ink hover:underline"
                 >
                   {client.name}
                 </Link>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-ink-muted">
                   {client.division.name}
                   {client.trn ? ` · TRN ${client.trn}` : ""}
                 </p>

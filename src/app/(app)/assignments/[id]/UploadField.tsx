@@ -24,7 +24,7 @@ export function UploadField({
 
   return (
     <form action={action} ref={formRef}>
-      <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50">
+      <label className="inline-flex cursor-pointer items-center rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm transition-colors hover:bg-surface-muted">
         <SubmitLabel hasFile={hasFile} />
         <input
           type="file"
