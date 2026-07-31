@@ -1,20 +1,152 @@
-/* Tailwind entrypoint, plus the few global rules that are easier to state once
-   here than to repeat as utilities on every element.
+/* Tailwind entrypoint and the app's single source of colour.
+   ---------------------------------------------------------------------------
+   WHY THIS FILE EXISTS IN THIS SHAPE
 
-   The app commits to a single light theme — an internal tool used side by side
-   with spreadsheets, so surfaces stay white and the status colours keep their
-   meaning. `color-scheme: light` is what makes that stick: without it, a user
-   whose operating system is in dark mode gets browser-restyled <select>s, date
-   pickers and scrollbars, i.e. dark grey dropdowns sitting on white cards. */
+   Every colour in the app used to be a literal Tailwind palette class —
+   `text-slate-500`, `bg-indigo-600`, `ring-rose-200` — repeated across nineteen
+   files. That meant a colour was defined in as many places as it was used, and
+   the same idea ("this is finished work") was spelled three different ways
+   depending on which page you were on. Changing the accent meant grepping and
+   hoping.
+
+   Colour is now declared once, here, as a set of *semantic* tokens: names that
+   say what a colour means rather than which hue it happens to be. Components
+   reference the meaning (`bg-success-soft`, `text-ink-muted`) and never the hue,
+   so re-theming the app is an edit to this file alone.
+
+   THE TWO GROUPS
+
+   1. Neutrals — a warm grey ramp (Tailwind's `stone` values). Warm rather than
+      the previous blue-tinted `slate`, because the status colours below are the
+      only things that should read as coloured; a neutral with a blue cast quietly
+      competes with the sky-blue "in review" state and makes white cards look
+      cold. Named by role in the interface (canvas, surface, border, ink), not by
+      lightness, so a component asks for "the muted text colour" and cannot pick
+      the wrong step of a scale.
+
+   2. Status families — one per meaning, each with the same four members so they
+      are interchangeable at the call site:
+        <name>          the solid fill (progress bars, dots)
+        <name>-soft     the tinted background behind a badge
+        <name>-border   the hairline/ring on that badge
+        <name>-text     the readable foreground on the soft background
+      The split matters because a badge is always the same recipe — soft
+      background, matching ring, strong text — and hand-mixing those three from a
+      raw palette is exactly how the old code drifted by a shade.
+
+   MEANINGS ARE FIXED. A colour means one thing in this app and is never spent on
+   anything else:
+      primary (black)   an action the user can take, and the current page
+      success (emerald) done — completed stages, received documents
+      warning (amber)   needs attention soon — due dates approaching, requested
+      info (sky)        in flight — in progress, under review
+      destructive(rose) wrong or late — overdue, missing, errors, deletion
+   Note that primary is deliberately achromatic. Actions are the most frequent
+   coloured thing on screen, and giving them a hue of their own would put a fifth
+   colour in competition with the four that carry status meaning. Black reads as
+   emphasis without claiming a place in that vocabulary.
+
+   LIGHT MODE ONLY, ON PURPOSE. This is an internal tool used side by side with
+   spreadsheets; surfaces stay white so the status colours keep their meaning.
+   There is no `.dark` block and no toggle. `color-scheme: light` is what makes
+   that stick — without it, a user whose operating system is in dark mode gets
+   browser-restyled <select>s, date pickers and scrollbars, i.e. dark grey
+   dropdowns sitting on white cards.
+
+   ADDING A COLOUR: don't, unless it carries a meaning none of the five above
+   already covers. Reach for an existing family first. */
+
 @import "tailwindcss";
+
+/* `static` rather than a bare `@theme`: Tailwind otherwise emits only the
+   variables some utility in the build happens to reference, so a token nothing
+   uses *yet* — `--color-warning` had no solid fill anywhere at the time of
+   writing — silently disappears from the cascade. That breaks two things this
+   file is meant to guarantee: that the whole palette is inspectable in devtools,
+   and that plain CSS below can say `var(--color-…)` for any token. The cost is a
+   few hundred bytes of variables in the stylesheet. */
+@theme static {
+  /* -------------------------------------------------------------------------
+     Neutrals — warm grey (stone), named by the role each step plays.
+     ---------------------------------------------------------------------- */
+
+  /* The page itself, behind every card. */
+  --color-canvas: #fafaf9;
+  /* Cards, inputs, menus — anything that sits on top of the canvas. */
+  --color-surface: #ffffff;
+  /* A recessed area on a surface: card headers, hovered rows, ghost buttons. */
+  --color-surface-muted: #f5f5f4;
+
+  /* The default hairline: card outlines, table headers, section rules. */
+  --color-border: #e7e5e4;
+  /* Lighter still, for dividers *inside* a card where the card's own border
+     already frames the group and a second full-strength line would be noise. */
+  --color-border-subtle: #f5f5f4;
+  /* Controls the user can type into or click need a border they can actually
+     find, so inputs and secondary buttons get a step darker. */
+  --color-border-strong: #d6d3d1;
+
+  /* Primary text: headings, values, anything being read rather than skimmed. */
+  --color-ink: #1c1917;
+  /* Secondary text: labels, descriptions, the second line of a list row. */
+  --color-ink-muted: #78716c;
+  /* Tertiary text: reference ids, and counts of zero — a zero is never the
+     thing to chase, so it recedes instead of shouting. */
+  --color-ink-subtle: #a8a29e;
+
+  /* -------------------------------------------------------------------------
+     Primary — black. Actions, and the page you are on.
+     ---------------------------------------------------------------------- */
+
+  /* Filled buttons, the brand mark, the active nav link's text. */
+  --color-primary: #111111;
+  /* Hover on a filled button. Lifted rather than darkened: #111 has nowhere
+     darker to go, so the affordance has to come from lightening. */
+  --color-primary-hover: #2f2f2f;
+  /* Text and icons drawn on top of a primary fill. */
+  --color-primary-foreground: #ffffff;
+  /* The active nav link's background. Warm and quiet — the weight of the text
+     is what marks the current page; this only groups it. */
+  --color-primary-soft: #f5f5f4;
+
+  /* -------------------------------------------------------------------------
+     Status families. Four members each: solid / soft / border / text.
+     ---------------------------------------------------------------------- */
+
+  /* Done: completed stages, received documents, a finished progress bar. */
+  --color-success: #10b981;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-success-text: #047857;
+
+  /* Approaching: due within the week, documents requested but not yet in. */
+  --color-warning: #f59e0b;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-text: #b45309;
+
+  /* In flight: stages in progress, documents under review. Sky rather than a
+     blue with any violet in it, so it stays clearly apart from the neutrals. */
+  --color-info: #0ea5e9;
+  --color-info-soft: #f0f9ff;
+  --color-info-border: #bae6fd;
+  --color-info-text: #0369a1;
+
+  /* Late or wrong: overdue work, missing documents, errors, permanent deletion.
+     The one family with no neutral reading — it always means act. */
+  --color-destructive: #f43f5e;
+  --color-destructive-soft: #fff1f2;
+  --color-destructive-border: #fecdd3;
+  --color-destructive-text: #be123c;
+}
 
 :root {
   color-scheme: light;
 }
 
 body {
-  background: #f8fafc; /* slate-50 */
-  color: #0f172a; /* slate-900 */
+  background: var(--color-canvas);
+  color: var(--color-ink);
   font-family:
     system-ui,
     -apple-system,
@@ -25,12 +157,14 @@ body {
 }
 
 /* One focus treatment for everything reachable by keyboard. Mouse users never
-   see it; keyboard users never lose their place. */
+   see it; keyboard users never lose their place. It uses the primary token so
+   the focus ring and the buttons it lands on stay the same colour by
+   construction. */
 :focus-visible {
-  outline: 2px solid #4f46e5; /* indigo-600 */
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: #e0e7ff; /* indigo-100 */
+  background: var(--color-border);
 }

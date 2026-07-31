@@ -34,9 +34,12 @@ export function NavLinks({ items }: { items: NavItem[] }) {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={`shrink-0 rounded-md px-3 py-1.5 text-sm transition-colors ${
+              // The current page is the only nav item drawn in the primary
+              // colour; the soft background just groups it. Everything else is
+              // muted until hovered.
               active
-                ? "bg-indigo-50 font-semibold text-indigo-700"
-                : "font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                ? "bg-primary-soft font-semibold text-primary"
+                : "font-medium text-ink-muted hover:bg-surface-muted hover:text-ink"
             }`}
           >
             {item.label}

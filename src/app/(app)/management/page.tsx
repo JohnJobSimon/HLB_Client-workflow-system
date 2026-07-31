@@ -63,18 +63,18 @@ export default async function ManagementPage() {
 
       <Card className="mb-6">
         <CardHeader title="Overdue assignments" subtitle="Nearest deadline first" />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {overview.overdue.map((assignment) => (
             <li key={assignment.id} className={rowClass}>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
                   <Link
                     href={`/assignments/${assignment.id}`}
-                    className="font-medium text-slate-900 hover:text-indigo-700 hover:underline"
+                    className="font-medium text-ink hover:underline"
                   >
                     {assignment.clientName}
                   </Link>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-muted">
                     {assignment.serviceName} · {assignment.employeeName}
                     {assignment.nextStageName ? ` · Next: ${assignment.nextStageName}` : ""}
                   </p>
@@ -99,17 +99,17 @@ export default async function ManagementPage() {
 
       <Card className="mb-6">
         <CardHeader title="Documents outstanding" subtitle="Missing before requested" />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {overview.outstandingDocuments.map((document) => (
             <li key={document.id} className={`flex items-center justify-between gap-4 ${rowClass}`}>
               <div className="min-w-0">
                 <Link
                   href={`/assignments/${document.assignmentId}`}
-                  className="text-sm font-medium text-slate-900 hover:text-indigo-700 hover:underline"
+                  className="text-sm font-medium text-ink hover:underline"
                 >
                   {document.name}
                 </Link>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-ink-muted">
                   {document.clientName} · {document.serviceName} · {document.employeeName}
                 </p>
               </div>
@@ -130,7 +130,7 @@ export default async function ManagementPage() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-lg text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-left text-xs tracking-wide text-slate-500 uppercase">
+              <tr className="border-b border-border text-left text-xs tracking-wide text-ink-muted uppercase">
                 <th scope="col" className="px-5 py-2.5 font-medium">
                   Employee
                 </th>
@@ -148,14 +148,14 @@ export default async function ManagementPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border-subtle">
               {overview.workload.map((row) => (
-                <tr key={row.employeeId} className="transition-colors hover:bg-slate-50">
+                <tr key={row.employeeId} className="transition-colors hover:bg-surface-muted">
                   <th scope="row" className="px-5 py-3 text-left font-normal">
-                    <span className="font-medium text-slate-900">{row.employeeName}</span>
-                    <span className="ml-2 text-xs text-slate-400 capitalize">{row.role}</span>
+                    <span className="font-medium text-ink">{row.employeeName}</span>
+                    <span className="ml-2 text-xs text-ink-subtle capitalize">{row.role}</span>
                   </th>
-                  <td className="px-3 py-3 text-right font-medium text-slate-700 tabular-nums">
+                  <td className="px-3 py-3 text-right font-medium text-ink tabular-nums">
                     {row.openAssignments}
                   </td>
                   <Count value={row.overdueAssignments} tone="danger" />
@@ -184,9 +184,9 @@ function Count({
 }) {
   const style =
     value === 0
-      ? "text-slate-300"
+      ? "text-ink-subtle"
       : tone === "danger"
-        ? "font-semibold text-rose-600"
-        : "font-semibold text-amber-600";
+        ? "font-semibold text-destructive-text"
+        : "font-semibold text-warning-text";
   return <td className={`${className} py-3 text-right tabular-nums ${style}`}>{value}</td>;
 }

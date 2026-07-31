@@ -60,7 +60,7 @@ export default async function LoginPage({
         </Button>
         <Link
           href="/forgot-password"
-          className="text-center text-sm text-indigo-600 hover:text-indigo-700 hover:underline"
+          className="text-center text-sm text-primary underline underline-offset-2 hover:text-primary-hover"
         >
           Forgot your password?
         </Link>
