@@ -719,4 +719,121 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
   - **Deliberately not done:** the rest of what that scan turned up — an icon
     set (`lucide-react`), the `Geist` webfont, a larger type scale and card
     padding, tinted-icon tiles. Those are follow-on UI work, not the colour
-    scheme, and none of them were asked for here.
+    scheme, and none of them were asked for here. *(Icons and Geist were done
+    immediately after — see the next entry.)*
+- [x] Icons and the Geist typeface (2026-07-31)
+  The follow-on to the colour tokens, from the same scan. Again no new
+  functionality: nothing changed about what any page does or queries.
+
+  - **Geist replaces `system-ui`** (`src/app/layout.tsx`, via `next/font/google`,
+    self-hosted at build time so there is no runtime request to Google and no
+    flash of unstyled text). The old stack meant the app rendered in a different
+    typeface on every operating system, so line lengths, table column widths and
+    badge sizes all shifted depending on who was looking — the one thing a
+    shared internal tool should not do. Geist Mono is wired up for exactly one
+    job: the error-page reference id, which gets read aloud or copied character
+    by character and needs unambiguous digits. Both are exposed as `--font-sans`
+    / `--font-mono` in the `@theme` block, with the old stack kept as the
+    fallback chain.
+  - **Icons via `lucide-react`** — one dependency, tree-shaken. The rule,
+    written at the top of `ui.tsx`: an icon is chosen for the *meaning*, and the
+    same meaning gets the same icon everywhere. `STATUS_ICONS` sits directly
+    beside `STATUS_STYLES` because they are two halves of one decision — colour
+    says how urgent, the icon says what kind of state. Both are needed: the four
+    status colours repeat across stages, documents and priority, so colour alone
+    cannot separate "under review" from "in progress".
+  - **Every icon is decorative and `aria-hidden`.** Each one sits beside text
+    that already says the same thing, so nothing is lost on a screen reader.
+    The one place the label is visually dropped — "Sign out" below `sm` — keeps
+    it as `sr-only` rather than deleting it.
+  - Covered: status and due-date badges, nav links, stat tiles (icon in a tinted
+    square, tinted by the same "a zero is not a problem" rule as the number),
+    empty states, `BackLink`, the stage list's completion tick, the document
+    download link, the upload button (with a spinner while in flight — the only
+    animation in the app, on the only action that genuinely takes time), and the
+    primary action buttons on every form.
+  - **Icon sizing lives in `BUTTON_BASE`**, not at the call sites, so a button
+    cannot ship with an icon a step too large — that is exactly how the old
+    hand-rolled class strings drifted.
+  - **`NavLinks` takes an icon *name*, not a component.** It is a client island
+    (it needs `usePathname`), and props crossing from a Server Component have to
+    be serializable — a React component is not. `NAV_ICONS` inside that file is
+    the only place the name turns back into something renderable.
+  - **Regression found by looking, and fixed: the header nav was clipped.**
+    With icons the four links need ~500px, but the inline nav switched on at
+    `md` (768px), where the header has ~300px left after the brand and the user
+    block — so "My assignments" had silently scrolled out of view and "Clients"
+    was cut in half. Measured in the browser (`scrollWidth` 500 vs `clientWidth`
+    297), not guessed. The breakpoint is now `lg`; below it the nav gets its own
+    row, as it already did on phones.
+  - **Verified signed in, not just built.** Rotated the throwaway
+    `manager@test.local` password with `prisma/seed-test-user.ts` (idempotent,
+    that account exists for this) and walked the real pages: nav icons and the
+    active state, stat tiles with correct per-tone tints including a zero
+    staying neutral, urgent/overdue/due-soon/requested badges, the stage list's
+    green tick, progress bars (black in flight, emerald at 100%), and the
+    documents empty state. Checked at 1280, 1100 and 375px. All six signed-in
+    routes return 200 with icons present; no console or server errors;
+    `next build` compiles and type-checks clean.
+  - **Not done:** the larger type scale and card padding from the same scan, and
+    tinted-icon treatment beyond the stat tiles. Those change layout rather than
+    surface treatment and are worth deciding on separately. *(Type scale and
+    padding were done next — see the following entry.)*
+- [x] Type scale and card padding (2026-07-31)
+  The last item from the `money-leaks-detector` scan. Layout only — no query, no
+  action, no access rule was touched.
+
+  - **A four-step type scale**, documented in a block at the top of
+    `src/components/ui.tsx`: `text-2xl` page titles and headline numbers,
+    `text-base` card titles and the primary line of a list row, `text-sm` body,
+    `text-xs` annotations that must not compete. The old scale ran xl / sm / xs,
+    which put a page title one step above a card title and a card title at the
+    same size as the body under it — every screen read as a flat stack of
+    equally important boxes, and the thing you had navigated to was not visibly
+    the subject of the page.
+    The sizes stay as literals in the primitives rather than becoming constants:
+    each is used in exactly one place, and a constant with a single call site
+    hides the value without buying anything.
+  - **One new constant, `cardInset`** (`px-6`, exported from `ui.tsx`), used by
+    `CardHeader`, `rowClass`, `EmptyState`, the stage and document rows, the
+    add-document footer form, both delete panels, and the management table's
+    edge columns. It earns its place: a card's contents only line up down its
+    left edge if every one of them agrees, and that had already begun to drift —
+    rows and headers agreed on `px-5` while the table's edge columns and the
+    delete panels each hard-coded their own copy.
+  - Vertical rhythm to match: card headers `py-3` → `py-4`, rows `py-3.5` →
+    `py-4`, empty states `py-10` → `py-12`, forms `p-5 gap-4` → `p-6 gap-5`,
+    stat tiles `px-4 py-3` → `px-5 py-4`, and the gap between cards `mb-6` →
+    `mb-8`.
+  - **The stat-tile label deliberately stayed at `text-xs`.** Those labels are
+    long ("Documents outstanding") and five tiles share a row, so a step up buys
+    a second line rather than legibility. Noted in the code so it does not get
+    "fixed" later. The extra tile padding actually removed the wrap it already
+    had.
+  - **The header was left alone on purpose** — its own sizes and padding are
+    unchanged. It is chrome, not content, and it is also the one place where a
+    size bump has previously broken something (see the nav-clipping regression
+    in the icons entry).
+  - **Regression check on nav fit, at the three widths verified last time.**
+    Measured rather than eyeballed: nav `scrollWidth` is **500px at all three**,
+    unchanged from before these changes, because the header was not touched.
+    1280px — inline in the header row, `clientWidth` 500, not clipped, all four
+    items in view. 1100px — identical. 375px — nav on its own row, scrollable by
+    design, first item fully visible, and the page itself does not overflow
+    horizontally at any of the three.
+  - **Alignment verified numerically**, which is the whole point of the shared
+    inset: on the assignment detail page the Stages card's header and rows, the
+    Documents card's header, empty state and footer form, and the delete panel
+    all start at 25px from the card edge; on the management page all three cards
+    agree, and the workload table's first and last columns sit at 25px on both
+    the left and the right.
+  - Also verified: all seven signed-in routes return 200 with no error boundary,
+    no console or server errors, `next build` type-checks clean, and
+    `scripts/check-rls-multi-user.ts` passes in full at both layers
+    (`BASE_URL=http://localhost:3000`, since it defaults to port 3117).
+  - **Gotcha for next time:** the browser tool's `computer` clicks land in
+    *screenshot* coordinate space, not viewport space. Ref-based clicks on a
+    scaled viewport silently missed their targets, the login fields stayed
+    empty, and `required` then blocked the POST — which looked like "the form
+    does not submit" rather than "the click missed". Take a screenshot first and
+    click in its coordinates.

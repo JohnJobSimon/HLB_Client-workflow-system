@@ -2,6 +2,7 @@
 // managers/supervisors see their whole division, employees only the clients
 // they hold an assignment for.
 import Link from "next/link";
+import { Plus, SearchX, Users } from "lucide-react";
 import { withAuth, canManage } from "@/lib/current-user";
 import {
   Badge,
@@ -47,7 +48,10 @@ export default async function ClientsPage({
       <PageHeader
         title="Clients"
         description="Everyone your division works for."
-        action={canManage(user) ? <LinkButton href="/clients/new">Add client</LinkButton> : undefined}
+        action={canManage(user) ? <LinkButton href="/clients/new">
+              <Plus />
+              Add client
+            </LinkButton> : undefined}
       />
 
       <form className="mb-6">
@@ -87,7 +91,7 @@ export default async function ClientsPage({
             </li>
           ))}
           {clients.length === 0 && (
-            <EmptyState>
+            <EmptyState icon={q ? SearchX : Users}>
               {q ? `No client matches “${q}”.` : "No clients yet."}
             </EmptyState>
           )}

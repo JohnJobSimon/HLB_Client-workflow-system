@@ -6,6 +6,7 @@
 // but the page 404s for employees so the nav never offers a view they cannot
 // act in.
 import Link from "next/link";
+import { Trash2, Undo2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { canManage, withAuth } from "@/lib/current-user";
 import { findTrash } from "@/lib/queries";
@@ -60,7 +61,7 @@ export default async function TrashPage({
 
       {error && <Alert>{error}</Alert>}
 
-      <Card className="mb-6">
+      <Card className="mb-8">
         <CardHeader
           title="Clients"
           subtitle={
@@ -84,7 +85,10 @@ export default async function TrashPage({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <form action={restoreClient.bind(null, client.id)}>
-                    <ConfirmButton message={`Restore ${client.name}?`}>Restore</ConfirmButton>
+                    <ConfirmButton message={`Restore ${client.name}?`}>
+                      <Undo2 />
+                      Restore
+                    </ConfirmButton>
                   </form>
                   <form action={purgeClient.bind(null, client.id)}>
                     <ConfirmButton
@@ -95,6 +99,7 @@ export default async function TrashPage({
                         `their stages, documents and uploaded files. It cannot be undone.`
                       }
                     >
+                      <Trash2 />
                       Delete permanently
                     </ConfirmButton>
                   </form>
@@ -102,7 +107,9 @@ export default async function TrashPage({
               </div>
             </li>
           ))}
-          {trash.clients.length === 0 && <EmptyState>No deleted clients.</EmptyState>}
+          {trash.clients.length === 0 && (
+            <EmptyState icon={Trash2}>No deleted clients.</EmptyState>
+          )}
         </ul>
       </Card>
 
@@ -132,6 +139,7 @@ export default async function TrashPage({
                     <ConfirmButton
                       message={`Restore the ${assignment.serviceName} assignment for ${assignment.clientName}?`}
                     >
+                      <Undo2 />
                       Restore
                     </ConfirmButton>
                   </form>
@@ -144,6 +152,7 @@ export default async function TrashPage({
                         `Its stages, documents and uploaded files go with it. It cannot be undone.`
                       }
                     >
+                      <Trash2 />
                       Delete permanently
                     </ConfirmButton>
                   </form>
@@ -151,7 +160,9 @@ export default async function TrashPage({
               </div>
             </li>
           ))}
-          {trash.assignments.length === 0 && <EmptyState>No deleted assignments.</EmptyState>}
+          {trash.assignments.length === 0 && (
+            <EmptyState icon={Trash2}>No deleted assignments.</EmptyState>
+          )}
         </ul>
       </Card>
     </>
