@@ -431,3 +431,9 @@ export function Field({ label, children }: { label: string; children: React.Reac
 // its own: it has no independent meaning, it is "the action colour, softened".
 export const inputClass =
   "rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-ink shadow-sm transition-colors outline-none placeholder:text-ink-subtle focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-surface-muted disabled:text-ink-muted";
+
+// A textarea is an input that happens to be tall, so it borrows the whole
+// treatment above rather than restating it. Only two things differ: a floor on
+// the height so an empty one still reads as "write here", and vertical-only
+// resizing — dragging one wider than its card is never what someone meant.
+export const textareaClass = `${inputClass} min-h-28 resize-y leading-relaxed`;

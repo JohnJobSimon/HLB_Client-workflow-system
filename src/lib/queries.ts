@@ -29,6 +29,10 @@ export interface AssignmentDetail {
   employeeName: string;
   priority: Priority;
   dueDate: Date | null;
+  notes: string | null;
+  // A real Date, unlike the stage/document timestamps below: it is selected as
+  // a plain column, not built by json_agg (which renders timestamps as strings).
+  notesUpdatedAt: Date | null;
   stages: { id: string; name: string; order: number; status: StageStatus; completedAt: string | null }[];
   documents: { id: string; name: string; status: DocumentStatus; fileUrl: string | null }[];
 }
@@ -42,6 +46,8 @@ export async function findAssignmentDetail(
            a.client_id AS "clientId",
            a.priority,
            a.due_date  AS "dueDate",
+           a.notes,
+           a.notes_updated_at AS "notesUpdatedAt",
            c.name      AS "clientName",
            s.name      AS "serviceName",
            e.name      AS "employeeName",
