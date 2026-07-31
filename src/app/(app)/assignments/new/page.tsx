@@ -1,6 +1,7 @@
 // New assignment form. Creating one also generates its stages from the
 // service's fixed template — see createAssignment.
 import { notFound } from "next/navigation";
+import { Plus } from "lucide-react";
 import { withAuth } from "@/lib/current-user";
 import { createAssignment } from "../actions";
 import {
@@ -64,7 +65,7 @@ export default async function NewAssignmentPage({
 
       <Card>
         <CardHeader title="Assignment details" />
-        <form action={createAssignment} className="grid gap-4 p-5 sm:grid-cols-2">
+        <form action={createAssignment} className="grid gap-5 p-6 sm:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <Field label="Service">
             <select name="serviceId" required className={inputClass}>
@@ -94,7 +95,10 @@ export default async function NewAssignmentPage({
             </select>
           </Field>
           <div className="sm:col-span-2">
-            <Button type="submit">Create assignment</Button>
+            <Button type="submit">
+              <Plus />
+              Create assignment
+            </Button>
           </div>
         </form>
       </Card>

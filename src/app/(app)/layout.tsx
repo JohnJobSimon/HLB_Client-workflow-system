@@ -6,6 +6,7 @@
 // whichever page is actually open. Before, the wordmark was permanently bold
 // and no link was ever highlighted, which read as a fifth, always-selected tab.
 import Link from "next/link";
+import { LogOut } from "lucide-react";
 import { canManage, getCurrentUser } from "@/lib/current-user";
 import { NavLinks, type NavItem } from "@/components/NavLinks";
 import { Avatar } from "@/components/ui";
@@ -15,15 +16,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await getCurrentUser();
 
   const navItems: NavItem[] = [
-    { href: "/dashboard", label: "My assignments" },
-    { href: "/clients", label: "Clients" },
+    { href: "/dashboard", label: "My assignments", icon: "dashboard" },
+    { href: "/clients", label: "Clients", icon: "clients" },
   ];
 
   // Employees have no division-wide view and cannot delete or restore, so
   // neither link is theirs to see.
   if (canManage(user)) {
-    navItems.push({ href: "/management", label: "Division overview" });
-    navItems.push({ href: "/trash", label: "Trash" });
+    navItems.push({ href: "/management", label: "Division overview", icon: "management" });
+    navItems.push({ href: "/trash", label: "Trash", icon: "trash" });
   }
 
   return (
@@ -45,7 +46,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
             <span aria-hidden className="hidden h-5 w-px bg-border sm:block" />
 
-            <div className="hidden min-w-0 md:block">
+            {/* `lg`, not `md`: with icons the four links need ~500px, and at
+                768px the header only has ~300px left after the brand and the
+                user block — the first links silently scrolled out of view.
+                Below this width the nav gets its own row instead. */}
+            <div className="hidden min-w-0 lg:block">
               <NavLinks items={navItems} />
             </div>
           </div>
@@ -61,9 +66,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <form action={signOut}>
               <button
                 type="submit"
-                className="rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
+                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
               >
-                Sign out
+                <LogOut aria-hidden className="size-4 shrink-0" />
+                {/* On narrow screens the icon carries it alone, so the label
+                    stays available to screen readers rather than disappearing. */}
+                <span className="sr-only sm:not-sr-only">Sign out</span>
               </button>
             </form>
           </div>
@@ -71,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
         {/* On narrow screens the nav gets its own row rather than competing
             with the brand and the user block for horizontal space. */}
-        <div className="border-t border-border-subtle px-4 py-2 md:hidden">
+        <div className="border-t border-border-subtle px-4 py-2 lg:hidden">
           <NavLinks items={navItems} />
         </div>
       </header>

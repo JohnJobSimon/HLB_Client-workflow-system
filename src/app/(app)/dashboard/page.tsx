@@ -2,6 +2,7 @@
 // (brief section 2). Shows the signed-in user's own assignments regardless
 // of role — a manager's own assigned work shows here too.
 import Link from "next/link";
+import { CircleCheck } from "lucide-react";
 import { withAuth } from "@/lib/current-user";
 import { findMyOpenAssignments } from "@/lib/queries";
 import { progressFromCounts } from "@/lib/progress";
@@ -73,8 +74,9 @@ export default async function DashboardPage() {
               </div>
             </li>
           ))}
+          {/* An empty dashboard is a good state, not a missing one. */}
           {assignments.length === 0 && (
-            <EmptyState>Nothing assigned to you right now.</EmptyState>
+            <EmptyState icon={CircleCheck}>Nothing assigned to you right now.</EmptyState>
           )}
         </ul>
       </Card>

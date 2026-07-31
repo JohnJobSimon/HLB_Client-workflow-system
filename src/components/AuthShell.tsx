@@ -26,8 +26,10 @@ export function AuthShell({
             CW
           </span>
           <div className="text-center">
-            <h1 className="text-lg font-semibold tracking-tight text-ink">{title}</h1>
-            <p className="mt-0.5 text-sm text-ink-muted">{subtitle}</p>
+            {/* Same step as an in-app page title: this is the page title of
+                these screens, even though the page is one small card. */}
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+            <p className="mt-1.5 text-sm text-ink-muted">{subtitle}</p>
           </div>
         </div>
 

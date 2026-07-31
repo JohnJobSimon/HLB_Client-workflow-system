@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Mail } from "lucide-react";
 import { requestPasswordReset } from "./actions";
 import { AuthNotice, AuthShell } from "@/components/AuthShell";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -48,6 +49,7 @@ export default async function ForgotPasswordPage({
           <input type="email" name="email" required autoFocus autoComplete="email" className={inputClass} />
         </Field>
         <Button type="submit" className="mt-1 w-full">
+          <Mail />
           Send reset link
         </Button>
       </form>

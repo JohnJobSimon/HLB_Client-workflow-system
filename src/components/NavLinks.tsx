@@ -10,10 +10,23 @@
 // layout) and the real current page is the one that gets highlighted.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BarChart3, LayoutDashboard, Trash2, Users, type LucideIcon } from "lucide-react";
+
+// Items are built in the layout, which is a Server Component, so the icon
+// crosses the boundary as a *name*: props handed to a client component have to
+// be serializable, and a React component is not. The map below is the only
+// place that turns the name back into something renderable.
+const NAV_ICONS = {
+  dashboard: LayoutDashboard,
+  clients: Users,
+  management: BarChart3,
+  trash: Trash2,
+} satisfies Record<string, LucideIcon>;
 
 export interface NavItem {
   href: string;
   label: string;
+  icon: keyof typeof NAV_ICONS;
 }
 
 // A detail page counts as its section: /clients/abc keeps "Clients" lit.
@@ -28,12 +41,13 @@ export function NavLinks({ items }: { items: NavItem[] }) {
     <nav className="-mx-1 flex items-center gap-1 overflow-x-auto">
       {items.map((item) => {
         const active = isActive(pathname, item.href);
+        const Icon = NAV_ICONS[item.icon];
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`shrink-0 rounded-md px-3 py-1.5 text-sm transition-colors ${
+            className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${
               // The current page is the only nav item drawn in the primary
               // colour; the soft background just groups it. Everything else is
               // muted until hovered.
@@ -42,6 +56,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
                 : "font-medium text-ink-muted hover:bg-surface-muted hover:text-ink"
             }`}
           >
+            <Icon aria-hidden className="size-4 shrink-0" />
             {item.label}
           </Link>
         );
