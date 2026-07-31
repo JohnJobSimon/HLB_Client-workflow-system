@@ -837,3 +837,89 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     empty, and `required` then blocked the POST — which looked like "the form
     does not submit" rather than "the click missed". Take a screenshot first and
     click in its coordinates.
+- [x] Assignment notes (2026-07-31)
+  A free-text field on an assignment, for context that does not fit the fixed
+  stage/document structure. Optional, plain text, one per assignment, no
+  history and no rich text.
+
+  - **Migration `20260731120000_assignment_notes`** adds `notes text` and
+    `notes_updated_at timestamp(3)` to `assignments`. Both nullable with no
+    default, nothing dropped or renamed, so it satisfies the rollback rule in
+    the README: the previous deployment neither selects nor writes these
+    columns and keeps running against a database that has them, and promoting
+    an older Vercel build needs no database change to go with it.
+  - **No new policy, and that is the interesting part.** The rule wanted here —
+    the assigned employee, or a manager/supervisor in the client's division —
+    already exists as `assignments_update_own_or_managers`, *verbatim*. Its
+    predicate is also character-for-character the same as
+    `assignments_select_own_or_division`. So "can see this assignment" and "may
+    edit its note" are the same question, and the action's permission check is
+    an RLS-filtered read of the row rather than a re-implementation of the
+    division rule in TypeScript. Writing `employeeId === user.id ||
+    canManage(user)` would have put a second copy of the rule in the app, which
+    is the drift this project has avoided elsewhere (see the management view).
+    The database is still the boundary: the UPDATE runs under the write policy,
+    so a wrong app check would be refused there anyway. What the read buys is a
+    truthful 404 instead of "0 rows updated" surfacing as "Something went
+    wrong".
+  - No new grants needed either — 20260724102000 granted on the *table*, and
+    table-level privileges cover columns added later. The
+    `assignments_soft_delete_privilege` trigger is unaffected: it raises only
+    when `deleted_at` itself changes, so an employee saving a note does not
+    trip it.
+  - **Timestamp semantics.** `notesUpdatedAt` is stamped only when the text
+    actually changes, so re-saving identical text does not rewrite history that
+    did not happen. Clearing a note *is* a change and does stamp it — which is
+    why the page keys "No notes yet" off the timestamp being null rather than
+    off the text being empty. Empty and whitespace-only are stored as NULL, so
+    "no note" has one representation rather than two.
+  - **UI**: a Notes card on the assignment detail page between Documents and
+    the delete panel — most-structured to least. It uses the existing
+    `cardInset` and type scale; the one addition is `textareaClass` in `ui.tsx`,
+    which is `inputClass` plus a min-height and vertical-only resize, so no new
+    spacing or colour values were introduced. The textarea is keyed on the
+    timestamp for the same reason `StatusSelect` is keyed on its status: React
+    does not re-apply `defaultValue` to an element already on the page.
+  - 2000-character ceiling in Zod (`MAX_NOTES_LENGTH`), mirrored onto the
+    textarea's `maxLength` as a courtesy — the server check is what decides.
+  - **Verified against the real database**, signed in as the test manager:
+    "No notes yet" on a fresh assignment; saving trims surrounding whitespace
+    and switches to "Last updated 31 Jul 2026, 16:18" (Asia/Dubai, like the
+    trash page); re-saving identical text left `notes_updated_at` byte-identical
+    at `12:18:46.513Z`; a whitespace-only save stored NULL, stamped a new time
+    and correctly still said "Last updated" rather than "No notes yet"; and a
+    2001-character payload (set past `maxLength` programmatically) was rejected
+    with "Notes must be 2000 characters or fewer." and wrote nothing.
+  - **Both halves of the permission rule demonstrated at the database**, each
+    with a control. Employee A can read and write the note on their own
+    assignment; Employee B — same division, no assignment for that client —
+    gets `null` on read and 0 rows on write, as does Employee C in another
+    division, and the note is still A's afterwards. The manager-of-division
+    branch was masked in the fixtures because every assignment in the manager's
+    division is also assigned to the manager, so `employee_id = auth.uid()` was
+    always true; it was isolated by temporarily pointing one assignment at
+    another employee (the policy keys off the *client's* division, not the
+    employee's), confirming the manager can then read and write it while an
+    other-division employee still cannot, and restoring the fixture afterwards.
+  - **Scope of that check, stated plainly:** the action's `notFound()` refusal
+    branch was not exercised through the UI, because reaching it means forging
+    a server-action call carrying another assignment's id. What is proven is
+    the decision it rests on — the RLS-filtered read returns null for exactly
+    those users — plus the `unstable_rethrow` pattern it uses, already proven
+    in this codebase when the document download route swallowed a redirect.
+  - **Regression check requested and done.** Card alignment on the assignment
+    detail page is unchanged: Stages, Documents, **Notes** and Delete all start
+    at 25px from the card edge. Nav is untouched — nothing was added to the
+    header — and at 1280/1100/375px it is not clipped, all items are in view,
+    and the page never overflows horizontally. Worth recording so the number is
+    not mistaken for a regression next time: nav `scrollWidth` reads ~498px on
+    `/assignments/[id]` and ~501px on `/dashboard`, because the active nav link
+    is `font-semibold` and no nav item is active on an assignment page. That
+    variation is pre-existing and has nothing to do with notes.
+  - Also: `next build` type-checks clean, no console or server errors, and both
+    `scripts/check-rls-multi-user.ts` and `scripts/check-trash.ts` pass in full
+    (`BASE_URL=http://localhost:3000`).
+  - **Cost:** no extra round trip on the page — the two columns joined the
+    existing single-statement `findAssignmentDetail`. Saving a note is one
+    transaction of two statements (the permission read, then the update), and
+    it revalidates only the assignment page.

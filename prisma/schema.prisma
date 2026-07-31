@@ -136,6 +136,15 @@ model Assignment {
   priority   Priority         @default(normal)
   status     AssignmentStatus @default(active)
 
+  // Free-text context for this assignment — anything that does not fit the
+  // fixed stage/document structure. Null means never written; empty is stored
+  // as null so "no note" has one representation rather than two.
+  notes String?
+  // Stamped whenever notes actually changes value, including being cleared.
+  // Null therefore means "nobody has ever written a note here", which is what
+  // the detail page distinguishes from "there was a note and it was emptied".
+  notesUpdatedAt DateTime? @map("notes_updated_at")
+
   client   Client   @relation(fields: [clientId], references: [id])
   service  Service  @relation(fields: [serviceId], references: [id])
   employee User     @relation(fields: [employeeId], references: [id])
