@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogIn } from "lucide-react";
 import { login } from "./actions";
 import { AuthNotice, AuthShell } from "@/components/AuthShell";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -56,6 +57,7 @@ export default async function LoginPage({
           />
         </Field>
         <Button type="submit" className="mt-1 w-full">
+          <LogIn />
           Sign in
         </Button>
         <Link

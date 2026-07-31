@@ -2,6 +2,7 @@
 // held against it. Managers/supervisors can edit; employees see the same page
 // read-only (the form fields disable, and RLS refuses the write regardless).
 import Link from "next/link";
+import { Briefcase, CircleCheck, Plus, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { withAuth, canManage } from "@/lib/current-user";
 import { findAssignmentsForClient } from "@/lib/queries";
@@ -21,6 +22,7 @@ import {
   PageHeader,
   PriorityBadge,
   ProgressBar,
+  cardInset,
   inputClass,
   rowClass,
 } from "@/components/ui";
@@ -77,7 +79,10 @@ export default async function ClientDetailPage({
         }
         action={
           canEdit ? (
-            <LinkButton href={`/assignments/new?clientId=${client.id}`}>New assignment</LinkButton>
+            <LinkButton href={`/assignments/new?clientId=${client.id}`}>
+              <Plus />
+              New assignment
+            </LinkButton>
           ) : undefined
         }
       />
@@ -89,6 +94,7 @@ export default async function ClientDetailPage({
             canEdit ? (
               <form action={approveOnboardingWithId}>
                 <Button type="submit" variant="secondary">
+                  <CircleCheck />
                   Approve onboarding
                 </Button>
               </form>
@@ -101,12 +107,12 @@ export default async function ClientDetailPage({
 
       {error && <Alert>{error}</Alert>}
 
-      <Card className="mb-6">
+      <Card className="mb-8">
         <CardHeader
           title="Details"
           subtitle={canEdit ? undefined : "Read-only — managers and supervisors can edit"}
         />
-        <form action={updateClientWithId} className="grid gap-4 p-5 sm:grid-cols-2">
+        <form action={updateClientWithId} className="grid gap-5 p-6 sm:grid-cols-2">
           <Field label="Name">
             <input
               name="name"
@@ -173,12 +179,12 @@ export default async function ClientDetailPage({
       </Card>
 
       {canEdit && (
-        <Card className="mb-6">
+        <Card className="mb-8">
           <CardHeader
             title="Delete client"
             subtitle="Moves it to the trash, with its assignments — restore or remove it for good from there"
           />
-          <div className="px-5 pb-5">
+          <div className={`pb-6 ${cardInset}`}>
             <form action={moveClientToTrash.bind(null, client.id)}>
               <ConfirmButton
                 message={
@@ -187,6 +193,7 @@ export default async function ClientDetailPage({
                   `You can restore it from Trash.`
                 }
               >
+                <Trash2 />
                 Move to trash
               </ConfirmButton>
             </form>
@@ -226,7 +233,9 @@ export default async function ClientDetailPage({
               </div>
             </li>
           ))}
-          {assignments.length === 0 && <EmptyState>No assignments yet.</EmptyState>}
+          {assignments.length === 0 && (
+            <EmptyState icon={Briefcase}>No assignments yet.</EmptyState>
+          )}
         </ul>
       </Card>
     </>

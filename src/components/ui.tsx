@@ -7,7 +7,27 @@
 //
 // Colour comes exclusively from the semantic tokens defined in globals.css —
 // no file below this one names a hue. See that file for what each token means.
+//
+// Icons follow the same rule as colour: an icon is chosen for the *meaning*, and
+// the same meaning gets the same icon everywhere. They are decorative in every
+// use here — each one sits beside text that already says the same thing — so
+// they are all aria-hidden and never the only carrier of information. Someone on
+// a screen reader loses nothing; someone scanning a list of forty rows gains a
+// shape to aim at.
 import Link from "next/link";
+import {
+  ArrowLeft,
+  CalendarDays,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  Clock,
+  Eye,
+  Inbox,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { dueDateInfo, type DueDateUrgency } from "@/lib/due-date";
 
 // Every badge is the same recipe: soft background, matching ring, strong text.
@@ -28,6 +48,25 @@ const STATUS_STYLES: Record<string, string> = {
   normal: "bg-surface-muted text-ink-muted ring-border",
 };
 
+// Paired with STATUS_STYLES above: colour says how urgent, the icon says what
+// kind of state. Both are needed — the four status colours repeat across stages,
+// documents and priority, so colour alone cannot distinguish "under review" from
+// "in progress", and a badge glanced at from across a desk is mostly its shape.
+const STATUS_ICONS: Record<string, LucideIcon> = {
+  // stage statuses
+  pending: Circle,
+  in_progress: CircleDashed,
+  completed: CircleCheck,
+  // document statuses
+  missing: CircleAlert,
+  requested: Clock, // waiting on someone outside the firm
+  received: CircleCheck,
+  under_review: Eye,
+  // priority / onboarding
+  urgent: TriangleAlert,
+  normal: Circle,
+};
+
 export function humanize(value: string) {
   return value.replace(/_/g, " ");
 }
@@ -40,10 +79,12 @@ export function statusClass(value: string) {
 
 export function Badge({ value, label }: { value: string; label?: string }) {
   const style = STATUS_STYLES[value] ?? STATUS_STYLES.normal;
+  const Icon = STATUS_ICONS[value] ?? STATUS_ICONS.normal;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${style}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${style}`}
     >
+      <Icon aria-hidden className="size-3 shrink-0" />
       {label ?? humanize(value)}
     </span>
   );
@@ -68,21 +109,56 @@ const URGENCY_STYLES: Record<DueDateUrgency, string> = {
   scheduled: "bg-canvas text-ink-muted ring-border",
 };
 
+const URGENCY_ICONS: Record<DueDateUrgency, LucideIcon> = {
+  overdue: TriangleAlert,
+  due_soon: Clock,
+  scheduled: CalendarDays, // a plain date, not a state to act on
+};
+
 export function DueDate({ value }: { value: Date | null }) {
   if (!value) return null;
   const info = dueDateInfo(value);
+  const Icon = URGENCY_ICONS[info.urgency];
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${URGENCY_STYLES[info.urgency]}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${URGENCY_STYLES[info.urgency]}`}
     >
+      <Icon aria-hidden className="size-3 shrink-0" />
       {info.label}
     </span>
   );
 }
 
 // ---------------------------------------------------------------------------
+// Type scale
+// ---------------------------------------------------------------------------
+// Four sizes, and nothing between them. Each has exactly one job:
+//
+//   text-2xl  the page title, and headline numbers (one or two per screen)
+//   text-base a card's title, and the primary line of a list row
+//   text-sm   body — descriptions, second lines, form labels, table cells
+//   text-xs   annotations that must not compete — badges, stat labels, ids
+//
+// The previous scale ran xl / sm / xs, which put a page title one step above a
+// card title and a card title at the same size as the body text under it. Every
+// screen therefore read as a flat stack of equally important boxes, and the
+// thing you had navigated to was not visibly the subject of the page.
+//
+// The sizes are written as literals in the primitives below rather than pulled
+// out as constants: each one is used in exactly one place, and a constant with a
+// single call site hides the value without buying anything.
+
+// ---------------------------------------------------------------------------
 // Layout and structure
 // ---------------------------------------------------------------------------
+
+// The horizontal inset shared by everything sitting directly inside a Card —
+// its header, its rows, its empty state, its footer form, and the outer columns
+// of the management table. Exported because a card's contents only line up down
+// its left edge if every one of them uses the same value, and that had already
+// started to drift: rows and headers agreed on px-5 while the table's edge
+// columns and the delete panels each hard-coded their own copy of it.
+export const cardInset = "px-6";
 
 export function Avatar({ name }: { name: string }) {
   // First letter of the first two words: "Test Manager" -> TM.
@@ -109,7 +185,7 @@ export function BackLink({ href, children }: { href: string; children: React.Rea
       href={href}
       className="inline-flex items-center gap-1 text-sm text-ink-muted transition-colors hover:text-ink"
     >
-      <span aria-hidden>←</span>
+      <ArrowLeft aria-hidden className="size-4 shrink-0" />
       {children}
     </Link>
   );
@@ -125,10 +201,10 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <div className="mt-1 text-sm text-ink-muted">{description}</div>}
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        {description && <div className="mt-1.5 text-sm text-ink-muted">{description}</div>}
       </div>
       {action}
     </div>
@@ -161,10 +237,12 @@ export function CardHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/60 px-5 py-3">
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/60 py-4 ${cardInset}`}
+    >
       <div>
-        <h2 className="text-sm font-semibold text-ink">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-ink-muted">{subtitle}</p>}
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -172,10 +250,24 @@ export function CardHeader({
 }
 
 // Rows share one hover treatment so lists feel clickable where they are.
-export const rowClass = "px-5 py-4 transition-colors hover:bg-surface-muted";
+export const rowClass = `${cardInset} py-4 transition-colors hover:bg-surface-muted`;
 
-export function EmptyState({ children }: { children: React.ReactNode }) {
-  return <p className="px-5 py-10 text-center text-sm text-ink-muted">{children}</p>;
+// The icon defaults to an empty tray because that is what almost every empty
+// state here means — a list with nothing in it. Pages pass something else only
+// when the emptiness has a more specific shape.
+export function EmptyState({
+  children,
+  icon: Icon = Inbox,
+}: {
+  children: React.ReactNode;
+  icon?: LucideIcon;
+}) {
+  return (
+    <div className={`flex flex-col items-center gap-2 py-12 text-center ${cardInset}`}>
+      <Icon aria-hidden className="size-6 text-ink-subtle" />
+      <p className="text-sm text-ink-muted">{children}</p>
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -212,10 +304,12 @@ export function StatTile({
   label,
   value,
   tone = "neutral",
+  icon: Icon,
 }: {
   label: string;
   value: number;
   tone?: "neutral" | "warning" | "danger";
+  icon?: LucideIcon;
 }) {
   // A zero is never a problem, whatever the tile is counting — colouring it
   // red would put alarm on the one state that needs no attention.
@@ -225,11 +319,28 @@ export function StatTile({
     : tone === "danger"
       ? "text-destructive-text"
       : "text-warning-text";
+  // The icon's tint follows the same rule as the number: it only takes a status
+  // colour when there is actually something to act on.
+  const iconStyle = !isAlarming
+    ? "bg-surface-muted text-ink-muted"
+    : tone === "danger"
+      ? "bg-destructive-soft text-destructive-text"
+      : "bg-warning-soft text-warning-text";
 
   return (
-    <div className="rounded-xl border border-border bg-surface px-4 py-3 shadow-sm">
-      <p className={`text-2xl font-semibold tabular-nums ${valueStyle}`}>{value}</p>
-      <p className="mt-1 text-xs leading-tight text-ink-muted">{label}</p>
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface px-5 py-4 shadow-sm">
+      <div className="min-w-0">
+        <p className={`text-2xl font-semibold tracking-tight tabular-nums ${valueStyle}`}>{value}</p>
+        {/* Stays at the annotation size even though the tile grew: these labels
+            are long ("Documents outstanding") and five tiles share a row, so a
+            step up here costs a second line rather than buying legibility. */}
+        <p className="mt-1.5 text-xs leading-tight text-ink-muted">{label}</p>
+      </div>
+      {Icon && (
+        <span aria-hidden className={`shrink-0 rounded-lg p-1.5 ${iconStyle}`}>
+          <Icon className="size-4" />
+        </span>
+      )}
     </div>
   );
 }
@@ -262,8 +373,11 @@ export function ProgressBar({ percent }: { percent: number }) {
 // Controls
 // ---------------------------------------------------------------------------
 
+// Icons are sized here rather than at each call site, so a button never ships
+// with an icon a step too large — the mistake that made the old hand-rolled
+// class strings drift in the first place.
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0";
 
 const BUTTON_VARIANTS = {
   primary: "bg-primary text-primary-foreground shadow-sm hover:bg-primary-hover",
