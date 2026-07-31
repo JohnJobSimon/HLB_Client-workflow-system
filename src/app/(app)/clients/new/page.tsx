@@ -2,6 +2,7 @@
 // the clients_write_managers policy refuses the insert otherwise.
 import { withAuth } from "@/lib/current-user";
 import { createClient } from "../actions";
+import { Plus } from "lucide-react";
 import {
   Alert,
   BackLink,
@@ -40,7 +41,7 @@ export default async function NewClientPage({
 
       <Card>
         <CardHeader title="Client details" subtitle="Only the name and division are required" />
-        <form action={createClient} className="grid gap-4 p-5 sm:grid-cols-2">
+        <form action={createClient} className="grid gap-5 p-6 sm:grid-cols-2">
           <Field label="Name">
             <input name="name" required autoFocus className={inputClass} />
           </Field>
@@ -66,7 +67,10 @@ export default async function NewClientPage({
             <input name="contactPhone" placeholder="Optional" className={inputClass} />
           </Field>
           <div className="sm:col-span-2">
-            <Button type="submit">Create client</Button>
+            <Button type="submit">
+              <Plus />
+              Create client
+            </Button>
           </div>
         </form>
       </Card>

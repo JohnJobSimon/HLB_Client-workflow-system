@@ -1,4 +1,4 @@
-/* Tailwind entrypoint and the app's single source of colour.
+/* Tailwind entrypoint and the app's single source of colour and typeface.
    ---------------------------------------------------------------------------
    WHY THIS FILE EXISTS IN THIS SHAPE
 
@@ -54,7 +54,14 @@
    dropdowns sitting on white cards.
 
    ADDING A COLOUR: don't, unless it carries a meaning none of the five above
-   already covers. Reach for an existing family first. */
+   already covers. Reach for an existing family first.
+
+   ICONS live in src/components/ui.tsx, not here, but they follow the same rule
+   as colour: chosen for the meaning, and the same meaning gets the same icon
+   everywhere. See the note at the top of that file.
+
+   TYPEFACES are declared in the first block below and wired up in
+   src/app/layout.tsx. */
 
 @import "tailwindcss";
 
@@ -66,6 +73,16 @@
    and that plain CSS below can say `var(--color-…)` for any token. The cost is a
    few hundred bytes of variables in the stylesheet. */
 @theme static {
+  /* -------------------------------------------------------------------------
+     Typefaces. The `--font-geist-*` variables are defined by next/font on the
+     <html> element (see src/app/layout.tsx); the fallbacks after them are what
+     renders if the self-hosted files ever fail to load.
+     ---------------------------------------------------------------------- */
+  --font-sans:
+    var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Reference ids only — see the note in layout.tsx. */
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+
   /* -------------------------------------------------------------------------
      Neutrals — warm grey (stone), named by the role each step plays.
      ---------------------------------------------------------------------- */
@@ -147,11 +164,7 @@
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }

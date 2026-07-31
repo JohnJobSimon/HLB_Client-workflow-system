@@ -8,6 +8,15 @@
 // look broken to them.
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import {
+  Briefcase,
+  CircleCheck,
+  FileText,
+  Flame,
+  TriangleAlert,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { canManage, withAuth } from "@/lib/current-user";
 import { findDivisionOverview } from "@/lib/queries";
 import { progressFromCounts } from "@/lib/progress";
@@ -21,6 +30,7 @@ import {
   PriorityBadge,
   ProgressBar,
   StatTile,
+  cardInset,
   rowClass,
 } from "@/components/ui";
 
@@ -45,23 +55,35 @@ export default async function ManagementPage() {
         description={`All open work across your division, ${user.name.split(" ")[0]}.`}
       />
 
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <StatTile label="Open assignments" value={overview.openAssignments} />
-        <StatTile label="Overdue" value={overview.overdueAssignments} tone="danger" />
-        <StatTile label="Marked urgent" value={overview.urgentAssignments} tone="danger" />
+      <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <StatTile label="Open assignments" value={overview.openAssignments} icon={Briefcase} />
+        <StatTile
+          label="Overdue"
+          value={overview.overdueAssignments}
+          tone="danger"
+          icon={TriangleAlert}
+        />
+        <StatTile
+          label="Marked urgent"
+          value={overview.urgentAssignments}
+          tone="danger"
+          icon={Flame}
+        />
         <StatTile
           label="Documents outstanding"
           value={overview.outstandingDocumentCount}
           tone="warning"
+          icon={FileText}
         />
         <StatTile
           label="Awaiting onboarding"
           value={overview.clientsAwaitingApproval}
           tone="warning"
+          icon={UserPlus}
         />
       </div>
 
-      <Card className="mb-6">
+      <Card className="mb-8">
         <CardHeader title="Overdue assignments" subtitle="Nearest deadline first" />
         <ul className="divide-y divide-border-subtle">
           {overview.overdue.map((assignment) => (
@@ -91,13 +113,15 @@ export default async function ManagementPage() {
               </div>
             </li>
           ))}
+          {/* Both this and the documents list below are good news when empty,
+              not an absence, so they get a tick rather than an empty tray. */}
           {overview.overdue.length === 0 && (
-            <EmptyState>Nothing is past its due date.</EmptyState>
+            <EmptyState icon={CircleCheck}>Nothing is past its due date.</EmptyState>
           )}
         </ul>
       </Card>
 
-      <Card className="mb-6">
+      <Card className="mb-8">
         <CardHeader title="Documents outstanding" subtitle="Missing before requested" />
         <ul className="divide-y divide-border-subtle">
           {overview.outstandingDocuments.map((document) => (
@@ -105,7 +129,7 @@ export default async function ManagementPage() {
               <div className="min-w-0">
                 <Link
                   href={`/assignments/${document.assignmentId}`}
-                  className="text-sm font-medium text-ink hover:underline"
+                  className="text-base font-medium text-ink hover:underline"
                 >
                   {document.name}
                 </Link>
@@ -117,7 +141,7 @@ export default async function ManagementPage() {
             </li>
           ))}
           {overview.outstandingDocuments.length === 0 && (
-            <EmptyState>Every tracked document has been received.</EmptyState>
+            <EmptyState icon={CircleCheck}>Every tracked document has been received.</EmptyState>
           )}
         </ul>
       </Card>
@@ -131,19 +155,19 @@ export default async function ManagementPage() {
           <table className="w-full min-w-lg text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs tracking-wide text-ink-muted uppercase">
-                <th scope="col" className="px-5 py-2.5 font-medium">
+                <th scope="col" className={`py-3 font-medium ${cardInset}`}>
                   Employee
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                <th scope="col" className="px-3 py-3 text-right font-medium">
                   Open
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                <th scope="col" className="px-3 py-3 text-right font-medium">
                   Overdue
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                <th scope="col" className="px-3 py-3 text-right font-medium">
                   Urgent
                 </th>
-                <th scope="col" className="px-5 py-2.5 text-right font-medium">
+                <th scope="col" className={`py-3 text-right font-medium ${cardInset}`}>
                   Docs out
                 </th>
               </tr>
@@ -151,21 +175,23 @@ export default async function ManagementPage() {
             <tbody className="divide-y divide-border-subtle">
               {overview.workload.map((row) => (
                 <tr key={row.employeeId} className="transition-colors hover:bg-surface-muted">
-                  <th scope="row" className="px-5 py-3 text-left font-normal">
+                  <th scope="row" className={`py-3.5 text-left font-normal ${cardInset}`}>
                     <span className="font-medium text-ink">{row.employeeName}</span>
                     <span className="ml-2 text-xs text-ink-subtle capitalize">{row.role}</span>
                   </th>
-                  <td className="px-3 py-3 text-right font-medium text-ink tabular-nums">
+                  <td className="px-3 py-3.5 text-right font-medium text-ink tabular-nums">
                     {row.openAssignments}
                   </td>
                   <Count value={row.overdueAssignments} tone="danger" />
                   <Count value={row.urgentAssignments} tone="danger" />
-                  <Count value={row.outstandingDocuments} tone="warning" className="px-5" />
+                  <Count value={row.outstandingDocuments} tone="warning" className={cardInset} />
                 </tr>
               ))}
             </tbody>
           </table>
-          {overview.workload.length === 0 && <EmptyState>No employees in this division.</EmptyState>}
+          {overview.workload.length === 0 && (
+            <EmptyState icon={Users}>No employees in this division.</EmptyState>
+          )}
         </div>
       </Card>
     </>
@@ -188,5 +214,5 @@ function Count({
       : tone === "danger"
         ? "font-semibold text-destructive-text"
         : "font-semibold text-warning-text";
-  return <td className={`${className} py-3 text-right tabular-nums ${style}`}>{value}</td>;
+  return <td className={`${className} py-3.5 text-right tabular-nums ${style}`}>{value}</td>;
 }

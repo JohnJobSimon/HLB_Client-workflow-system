@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { KeyRound } from "lucide-react";
 import { setNewPassword } from "./actions";
 import { AuthNotice, AuthShell } from "@/components/AuthShell";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -54,6 +55,7 @@ export default async function ResetPasswordPage({
           phrase you will remember beats a scrambled word you will not.
         </p>
         <Button type="submit" className="mt-1 w-full">
+          <KeyRound />
           Save password
         </Button>
       </form>
