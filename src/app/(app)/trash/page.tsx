@@ -69,13 +69,13 @@ export default async function TrashPage({
               : "Restoring a client brings its assignments back with it"
           }
         />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {trash.clients.map((client) => (
             <li key={client.id} className={rowClass}>
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-900">{client.name}</p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="font-medium text-ink">{client.name}</p>
+                  <p className="mt-1 text-sm text-ink-muted">
                     Deleted {deletedAtFormat.format(client.deletedAt)} ·{" "}
                     {client.assignmentCount === 1
                       ? "1 assignment"
@@ -108,21 +108,21 @@ export default async function TrashPage({
 
       <Card>
         <CardHeader title="Assignments" />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {trash.assignments.map((assignment) => (
             <li key={assignment.id} className={rowClass}>
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-900">
+                  <p className="font-medium text-ink">
                     {assignment.serviceName} ·{" "}
                     <Link
                       href={`/clients/${assignment.clientId}`}
-                      className="hover:text-indigo-700 hover:underline"
+                      className="hover:underline"
                     >
                       {assignment.clientName}
                     </Link>
                   </p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-muted">
                     {assignment.employeeName} · Deleted{" "}
                     {deletedAtFormat.format(assignment.deletedAt)}
                   </p>

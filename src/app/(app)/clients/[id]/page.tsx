@@ -196,18 +196,18 @@ export default async function ClientDetailPage({
 
       <Card>
         <CardHeader title="Assignments" />
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border-subtle">
           {assignments.map((assignment) => (
             <li key={assignment.id} className={rowClass}>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
                   <Link
                     href={`/assignments/${assignment.id}`}
-                    className="font-medium text-slate-900 hover:text-indigo-700 hover:underline"
+                    className="font-medium text-ink hover:underline"
                   >
                     {assignment.serviceName}
                   </Link>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-muted">
                     {assignment.employeeName}
                     {assignment.nextStageName
                       ? ` · Next: ${assignment.nextStageName}`

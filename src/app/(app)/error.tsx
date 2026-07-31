@@ -20,17 +20,17 @@ export default function AppError({
     <Card className="mx-auto max-w-lg p-8 text-center">
       <span
         aria-hidden
-        className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-lg text-rose-600"
+        className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-destructive-soft text-lg text-destructive-text"
       >
         !
       </span>
-      <h1 className="mt-4 text-base font-semibold text-slate-900">Something went wrong</h1>
-      <p className="mt-1.5 text-sm text-slate-500">
+      <h1 className="mt-4 text-base font-semibold text-ink">Something went wrong</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">
         This page could not be loaded. Trying again usually works; if it does not, pass the
         reference below to whoever supports this system.
       </p>
       {error.digest && (
-        <p className="mt-4 font-mono text-xs text-slate-400">Reference: {error.digest}</p>
+        <p className="mt-4 font-mono text-xs text-ink-subtle">Reference: {error.digest}</p>
       )}
       <div className="mt-6">
         <Button onClick={reset}>Try again</Button>
