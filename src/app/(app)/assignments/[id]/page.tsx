@@ -1,12 +1,18 @@
 // Assignment detail: the working screen. Stages advance here, documents are
-// tracked and uploaded here, and progress % is derived from the stage counts
-// on every render — never stored.
+// tracked and uploaded here, notes are written here, and progress % is derived
+// from the stage counts on every render — never stored.
+//
+// Sections run most-structured to least: stages (fixed by the service
+// template), then documents (a known list to collect), then notes (whatever
+// none of that captured), then the delete panel, which is manager-only and
+// deliberately last.
 import { notFound } from "next/navigation";
 import { Check, Download, FileText, Plus, Trash2 } from "lucide-react";
 import { canManage, withAuth } from "@/lib/current-user";
 import { findAssignmentDetail } from "@/lib/queries";
 import { progressPercent } from "@/lib/progress";
-import { moveAssignmentToTrash, updateStageStatus } from "../actions";
+import { moveAssignmentToTrash, updateAssignmentNotes, updateStageStatus } from "../actions";
+import { MAX_NOTES_LENGTH } from "@/lib/validation/assignment";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { addDocument, updateDocumentStatus, uploadDocumentFile } from "../documents-actions";
 import { StatusSelect } from "./StatusSelect";
@@ -24,10 +30,23 @@ import {
   ProgressBar,
   cardInset,
   inputClass,
+  textareaClass,
 } from "@/components/ui";
 
 const STAGE_STATUSES = ["pending", "in_progress", "completed"] as const;
 const DOCUMENT_STATUSES = ["missing", "requested", "received", "under_review"] as const;
+
+// Pinned to the firm's zone and locale rather than the server's, like the trash
+// page's timestamps and for the same reason: "last updated 14:20" has to mean
+// 14:20 in the office, whatever zone Vercel happens to run this in.
+const notesUpdatedFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dubai",
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 export default async function AssignmentDetailPage({
   params,
@@ -54,6 +73,7 @@ export default async function AssignmentDetailPage({
     (document) => document.status === "missing" || document.status === "requested",
   ).length;
   const addDocumentWithId = addDocument.bind(null, assignment.id);
+  const updateNotesWithId = updateAssignmentNotes.bind(null, assignment.id);
 
   return (
     <>
@@ -201,6 +221,48 @@ export default async function AssignmentDetailPage({
             <Plus />
             Add document
           </Button>
+        </form>
+      </Card>
+
+      {/* Notes. Everyone who can render this page may edit them: the assignments
+          SELECT and UPDATE policies carry the same predicate, so being able to
+          see an assignment and being able to write its note are the same
+          permission (see updateAssignmentNotes). That is why there is no
+          canEdit branch here — adding one would imply a distinction the
+          database does not make. The action re-checks regardless, because a
+          server action can be called without going through this page. */}
+      <Card className="mt-8">
+        <CardHeader title="Notes" subtitle="Context that does not fit a stage or a document" />
+        <form action={updateNotesWithId} className={`py-4 ${cardInset}`}>
+          <label htmlFor="assignment-notes" className="sr-only">
+            Notes
+          </label>
+          <textarea
+            id="assignment-notes"
+            name="notes"
+            // Remount when the saved value changes, for the same reason
+            // StatusSelect does: React does not re-apply defaultValue to an
+            // element that is already on the page, so after a save the box
+            // would keep showing what was typed before it.
+            key={assignment.notesUpdatedAt?.toISOString() ?? "never"}
+            defaultValue={assignment.notes ?? ""}
+            maxLength={MAX_NOTES_LENGTH}
+            placeholder="Anything worth knowing about this assignment…"
+            className={`w-full ${textareaClass}`}
+          />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            {/* Keyed off the timestamp, not the text: a note that was written
+                and then cleared has still been updated, and saying "no notes
+                yet" about it would be false. */}
+            <p className="text-sm text-ink-muted">
+              {assignment.notesUpdatedAt
+                ? `Last updated ${notesUpdatedFormat.format(assignment.notesUpdatedAt)}`
+                : "No notes yet"}
+            </p>
+            <Button type="submit" variant="secondary">
+              Save notes
+            </Button>
+          </div>
         </form>
       </Card>
 

@@ -1,0 +1,35 @@
+-- Free-text notes on an assignment.
+--
+-- Extra context that does not fit the fixed stage/document structure — why a
+-- deadline moved, what the client said on the phone. Optional, plain text, one
+-- note per assignment, no history.
+--
+-- Both columns are nullable with no default and nothing is dropped or renamed,
+-- which is what makes this safe under the rollback rule in README.md ("Every
+-- migration must leave the previous deployment working"). The previous
+-- deployment does not select these columns and never writes them, so it keeps
+-- running unchanged against a database that has them; and promoting an older
+-- Vercel deployment needs no database change to go with it.
+--
+-- No new RLS policy, deliberately. These are columns on the existing
+-- assignments row, so the policies written in 20260724101500 (and rewritten in
+-- 20260724103000) already govern them:
+--
+--   assignments_select_own_or_division   who can read the note
+--   assignments_update_own_or_managers   who can write it
+--
+-- Both carry the same predicate — the assigned employee, or a manager/
+-- supervisor in the client's division — which is exactly the permission this
+-- feature calls for. Adding a second rule here would be a copy of one that
+-- already exists, and copies drift.
+--
+-- No new grants either: 20260724102000 granted select/insert/update/delete on
+-- the *table* to `authenticated`, and table-level privileges extend to columns
+-- added later.
+--
+-- The assignments_soft_delete_privilege trigger (20260727120000) is unaffected:
+-- it raises only when deleted_at itself changes ("is distinct from"), so an
+-- employee saving a note on their own assignment does not trip it.
+
+alter table public.assignments add column notes text;
+alter table public.assignments add column notes_updated_at timestamp(3);
