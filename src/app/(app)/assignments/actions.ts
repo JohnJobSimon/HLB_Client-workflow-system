@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { assignmentIdSchema, assignmentSchema } from "@/lib/validation/assignment";
+import { notFound } from "next/navigation";
+import {
+  assignmentIdSchema,
+  assignmentNotesSchema,
+  assignmentSchema,
+} from "@/lib/validation/assignment";
 import { stageUpdateSchema } from "@/lib/validation/stage";
 import { clientIdSchema } from "@/lib/validation/client";
 import { withAuth } from "@/lib/current-user";
@@ -92,6 +97,80 @@ export async function moveAssignmentToTrash(assignmentId: string) {
   );
 
   redirect(`/clients/${assignment.clientId}`);
+}
+
+// Free-text notes on an assignment.
+//
+// WHO MAY EDIT, and why the check looks like this.
+//
+// The rule is "the assigned employee, or a manager/supervisor in that client's
+// division". That rule already exists, once, as two Postgres policies with an
+// identical predicate:
+//
+//   assignments_select_own_or_division  (read)
+//   assignments_update_own_or_managers  (write)
+//
+// Because the predicates match, "can see this assignment" and "may edit this
+// assignment" are the same question, and the RLS-filtered read below *is* the
+// permission check — it does not restate the division rule, it asks the
+// database the rule it already holds. Writing `employeeId === user.id ||
+// canManage(user)` here instead would put a second copy of that logic in the
+// app, and a copy is the thing that drifts.
+//
+// The database stays the real boundary either way: the UPDATE runs under the
+// write policy, so an unauthorised caller is refused there even if this check
+// were wrong. What the check buys is a truthful 404 instead of a bare
+// "0 rows updated" surfacing as "Something went wrong".
+export async function updateAssignmentNotes(assignmentId: string, formData: FormData) {
+  const returnTo = `/assignments/${assignmentId}`;
+
+  const parsed = assignmentNotesSchema.safeParse({
+    assignmentId,
+    notes: formData.get("notes"),
+  });
+  if (!parsed.success) {
+    failWith(returnTo, parsed.error.issues[0].message);
+  }
+
+  // Trailing whitespace from a textarea is noise, and an all-whitespace note is
+  // an empty one. Empty is stored as NULL so "no note" has a single
+  // representation rather than "" and NULL meaning the same thing.
+  const trimmed = parsed.data.notes.trim();
+  const notes = trimmed === "" ? null : trimmed;
+
+  await runAction({ name: "updateAssignmentNotes", returnTo }, () =>
+    withAuth(async (tx) => {
+      const existing = await tx.assignment.findFirst({
+        where: { id: parsed.data.assignmentId, deletedAt: null },
+        select: { notes: true },
+      });
+
+      // Invisible under RLS, or in the trash. Same answer the detail page gives
+      // for an assignment the caller may not see, so this reveals nothing about
+      // whether it exists.
+      if (!existing) {
+        notFound();
+      }
+
+      // notesUpdatedAt means "when the note last changed", so re-saving
+      // identical text must not move it — otherwise opening the page and
+      // clicking Save would rewrite history that did not happen. Clearing a
+      // note *is* a change and does stamp it, which is why the page keys "no
+      // notes yet" off the timestamp being null rather than off notes itself.
+      if (existing.notes === notes) {
+        return;
+      }
+
+      await tx.assignment.update({
+        where: { id: parsed.data.assignmentId },
+        data: { notes, notesUpdatedAt: new Date() },
+      });
+    }),
+  );
+
+  // Only the page being looked at. /dashboard and /management do not show notes
+  // and are dynamic anyway — see the note on updateStageStatus below.
+  revalidatePath(returnTo);
 }
 
 // assignmentId is bound only so a failure can send the user back to the page
