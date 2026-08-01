@@ -96,9 +96,21 @@ async function main() {
     }));
 
     console.log(`${user.label} (${user.divisionName})`);
+    // A's client is onboarded, and since 20260801100000 an employee may see any
+    // onboarded client in their own division — that is what lets them create
+    // their own assignment on it. So B (same division) SEES the client now,
+    // where before it was hidden. C (other division) still cannot: the widening
+    // is division-scoped.
+    //
+    // The three assertions after this one are the ones that carry the weight,
+    // and none of them moved. Seeing a client is not seeing the work on it:
+    // B still gets nothing for A's assignment, document or stages.
+    const clientVisible = isOwner || user.divisionName === a.divisionName;
     assert(
-      Boolean(seen.client) === isOwner,
-      `${isOwner ? "sees" : "cannot see"} A's client`,
+      Boolean(seen.client) === clientVisible,
+      `${clientVisible ? "sees" : "cannot see"} A's client (onboarded, ${
+        clientVisible ? "same" : "other"
+      } division)`,
       seen.client ? `got "${seen.client.name}"` : "null",
     );
     assert(
@@ -136,9 +148,12 @@ async function main() {
     // Control: proves the session works and the app is up, so a 404 below is
     // the policy talking and not a broken page.
     assert(dashboard === 200, "/dashboard reachable (session control)", `${dashboard}`);
+    // Same rule as the DB layer above: an onboarded client is visible to its
+    // whole division since 20260801100000, so B gets 200 here and C still 404.
+    const clientVisible = isOwner || user.divisionName === a.divisionName;
     assert(
-      client === (isOwner ? 200 : 404),
-      `/clients/<A's client> ${isOwner ? "200" : "404"}`,
+      client === (clientVisible ? 200 : 404),
+      `/clients/<A's client> ${clientVisible ? "200" : "404"}`,
       `${client}`,
     );
     assert(
