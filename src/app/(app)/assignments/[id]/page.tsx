@@ -2,16 +2,22 @@
 // tracked and uploaded here, notes are written here, and progress % is derived
 // from the stage counts on every render — never stored.
 //
-// Sections run most-structured to least: stages (fixed by the service
-// template), then documents (a known list to collect), then notes (whatever
-// none of that captured), then the delete panel, which is manager-only and
-// deliberately last.
+// Sections run most-structured to least: the schedule (two fields, fixed
+// meaning), then stages (fixed by the service template), then documents (a
+// known list to collect), then notes (whatever none of that captured), then the
+// delete panel, which is manager-only and deliberately last.
 import { notFound } from "next/navigation";
-import { Check, Download, FileText, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, Check, Download, FileText, Plus, Trash2 } from "lucide-react";
 import { canManage, withAuth } from "@/lib/current-user";
 import { findAssignmentDetail } from "@/lib/queries";
 import { progressPercent } from "@/lib/progress";
-import { moveAssignmentToTrash, updateAssignmentNotes, updateStageStatus } from "../actions";
+import { toDateInputValue } from "@/lib/due-date";
+import {
+  moveAssignmentToTrash,
+  updateAssignmentNotes,
+  updateAssignmentSchedule,
+  updateStageStatus,
+} from "../actions";
 import { MAX_NOTES_LENGTH } from "@/lib/validation/assignment";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { addDocument, updateDocumentStatus, uploadDocumentFile } from "../documents-actions";
@@ -25,6 +31,7 @@ import {
   CardHeader,
   DueDate,
   EmptyState,
+  Field,
   PageHeader,
   PriorityBadge,
   ProgressBar,
@@ -74,6 +81,9 @@ export default async function AssignmentDetailPage({
   ).length;
   const addDocumentWithId = addDocument.bind(null, assignment.id);
   const updateNotesWithId = updateAssignmentNotes.bind(null, assignment.id);
+  const updateScheduleWithId = updateAssignmentSchedule.bind(null, assignment.id);
+  // Formatted in UTC, like every other read of this column — see due-date.ts.
+  const dueDateValue = assignment.dueDate ? toDateInputValue(assignment.dueDate) : "";
 
   return (
     <>
@@ -103,6 +113,57 @@ export default async function AssignmentDetailPage({
       />
 
       {error && <Alert>{error}</Alert>}
+
+      {/* Deadline and priority — the only two things about an assignment that
+          change after it exists. Everyone who can render this page may edit
+          them, for the same reason as the notes card below: the assignments
+          SELECT and UPDATE policies carry the same predicate, so seeing an
+          assignment and rescheduling it are one permission and a canEdit branch
+          here would imply a distinction the database does not make. The action
+          re-checks regardless. */}
+      <Card className="mb-8">
+        <CardHeader
+          title="Deadline and priority"
+          subtitle="The client, service and assigned employee are fixed once created"
+        />
+        <form
+          action={updateScheduleWithId}
+          className={`flex flex-wrap items-end gap-4 py-4 ${cardInset}`}
+        >
+          <Field label="Due date">
+            <input
+              type="date"
+              name="dueDate"
+              // Remount when the saved value changes, like StatusSelect and the
+              // notes textarea: React does not re-apply defaultValue to an
+              // element already on the page, so after a save these controls
+              // would keep showing what was there before it.
+              key={dueDateValue || "none"}
+              defaultValue={dueDateValue}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Priority">
+            <select
+              name="priority"
+              key={assignment.priority}
+              defaultValue={assignment.priority}
+              required
+              className={inputClass}
+            >
+              <option value="normal">Normal</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </Field>
+          <Button type="submit" variant="secondary">
+            <CalendarClock />
+            Save schedule
+          </Button>
+          {/* Clearing the date is a real state — an assignment with no deadline
+              is what the create form produces when the field is left blank. */}
+          <p className="text-xs text-ink-subtle">Leave the date empty for no deadline.</p>
+        </form>
+      </Card>
 
       <Card className="mb-8">
         <CardHeader title="Stages" subtitle="Set from the service's fixed template" />

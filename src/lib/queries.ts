@@ -54,7 +54,11 @@ export async function findAssignmentDetail(
            COALESCE((
              SELECT json_agg(json_build_object(
                       'id', st.id, 'name', st.name, 'order', st."order",
-                      'status', st.status, 'completedAt', st.completed_at
+                      'status', st.status,
+                      -- at time zone 'UTC' for the same reason as the due date
+                      -- in findDivisionOverview: a zone-less string in JSON is
+                      -- parsed as server-local and moves the day.
+                      'completedAt', st.completed_at at time zone 'UTC'
                     ) ORDER BY st."order")
              FROM public.stages st WHERE st.assignment_id = a.id
            ), '[]'::json) AS stages,
@@ -121,7 +125,12 @@ export async function findAssignmentsForClient(
     ORDER BY a."createdAt" DESC`;
 }
 
-export async function findMyOpenAssignments(
+// Somebody's open assignments. Named for whoever is passed in rather than "my"
+// as it was: the dashboard asks for the signed-in user's own, and the workload
+// drill-down asks for another employee's. RLS decides whether that is allowed —
+// a manager sees their division, an employee passing a colleague's id gets an
+// empty list, and neither case needs a second rule here.
+export async function findOpenAssignmentsForEmployee(
   tx: Prisma.TransactionClient,
   employeeId: string,
 ): Promise<AssignmentSummary[]> {
@@ -249,7 +258,10 @@ export async function findDivisionOverview(
                  'serviceName', o.service_name,
                  'employeeName', o.employee_name,
                  'priority', o.priority,
-                 'dueDate', o.due_date,
+                 -- AT TIME ZONE 'UTC', not the bare column. See the note above
+                 -- the conversion below: without it this JSON carries no offset
+                 -- and the due date silently moves.
+                 'dueDate', o.due_date at time zone 'UTC',
                  'totalStages',
                    (SELECT count(*)::int FROM public.stages st WHERE st.assignment_id = o.id),
                  'completedStages',
@@ -307,6 +319,21 @@ export async function findDivisionOverview(
   // Timestamps inside json_agg come back as strings, not Date objects — the
   // driver only maps real timestamp columns. Convert once here so every caller
   // gets the same Date type it gets from the other queries in this file.
+  //
+  // THE OFFSET IS NOT DECORATION. `due_date` is `timestamp` with no zone, and
+  // json_build_object renders it as "2026-08-07T00:00:00" — no Z, no offset.
+  // new Date() reads that as SERVER-LOCAL time, so on a machine in Asia/Dubai
+  // it became 2026-08-06T20:00Z, and dueDateInfo (which reads a due date in UTC,
+  // deliberately — see src/lib/due-date.ts) then reported the day before:
+  // "Due in 5 days · 06 Aug 2026" for a deadline of 7 Aug, and 9 days overdue
+  // for something 8 days overdue.
+  //
+  // The mirror image of the bug fixed in due-date.ts, and worth naming as such:
+  // that one was correct on a Dubai laptop and wrong on Vercel, this one is
+  // correct on Vercel (which runs UTC, where the parse happens to agree) and
+  // wrong everywhere else — so it could not have been caught by looking at
+  // production. `at time zone 'UTC'` in the SQL above makes the JSON carry
+  // "+00:00", which pins the parse regardless of where this runs.
   return {
     ...overview,
     overdue: overview.overdue.map((assignment) => ({
@@ -355,7 +382,10 @@ export async function findTrash(tx: Prisma.TransactionClient): Promise<Trash> {
         SELECT json_build_object(
                  'id', c.id,
                  'name', c.name,
-                 'deletedAt', c.deleted_at,
+                 -- at time zone 'UTC': see findDivisionOverview. The trash
+                 -- prints these in Asia/Dubai, so a zone-less parse shifts
+                 -- every "deleted at" by the server's offset.
+                 'deletedAt', c.deleted_at at time zone 'UTC',
                  -- What restoring brings back with it, and what purging would
                  -- destroy. Trashed assignments of a trashed client are counted
                  -- too: they are all coming back or all going.
@@ -377,7 +407,7 @@ export async function findTrash(tx: Prisma.TransactionClient): Promise<Trash> {
                  'clientName', c.name,
                  'serviceName', s.name,
                  'employeeName', e.name,
-                 'deletedAt', a.deleted_at
+                 'deletedAt', a.deleted_at at time zone 'UTC'
                ) AS item
         FROM public.assignments a
         JOIN public.clients  c ON c.id = a.client_id

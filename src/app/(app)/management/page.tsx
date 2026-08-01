@@ -149,7 +149,7 @@ export default async function ManagementPage() {
       <Card>
         <CardHeader
           title="Workload per employee"
-          subtitle={`${busiest} of ${overview.workload.length} currently carrying work`}
+          subtitle={`${busiest} of ${overview.workload.length} currently carrying work — select a name to see their assignments`}
         />
         <div className="overflow-x-auto">
           <table className="w-full min-w-lg text-sm">
@@ -175,8 +175,19 @@ export default async function ManagementPage() {
             <tbody className="divide-y divide-border-subtle">
               {overview.workload.map((row) => (
                 <tr key={row.employeeId} className="transition-colors hover:bg-surface-muted">
+                  {/* The drill-down: a count answers "who is loaded", and the
+                      next question is always "with what". The link sits on the
+                      name rather than the whole <tr> — a row cannot contain an
+                      anchor, and wrapping every cell in one would announce five
+                      links to the same place; the existing row hover is what
+                      makes the target read as one strip. */}
                   <th scope="row" className={`py-3.5 text-left font-normal ${cardInset}`}>
-                    <span className="font-medium text-ink">{row.employeeName}</span>
+                    <Link
+                      href={`/management/employees/${row.employeeId}`}
+                      className="font-medium text-ink hover:underline"
+                    >
+                      {row.employeeName}
+                    </Link>
                     <span className="ml-2 text-xs text-ink-subtle capitalize">{row.role}</span>
                   </th>
                   <td className="px-3 py-3.5 text-right font-medium text-ink tabular-nums">

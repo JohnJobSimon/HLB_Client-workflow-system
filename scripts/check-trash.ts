@@ -119,7 +119,7 @@ async function main() {
         where: { id: fixture.client.id, deletedAt: null },
       }),
       assignments: await queries.findAssignmentsForClient(tx, fixture.client.id),
-      dashboard: await queries.findMyOpenAssignments(tx, manager.id),
+      dashboard: await queries.findOpenAssignmentsForEmployee(tx, manager.id),
       overview: await queries.findDivisionOverview(tx),
       trash: await queries.findTrash(tx),
     }));
