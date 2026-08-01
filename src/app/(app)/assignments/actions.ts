@@ -10,9 +10,30 @@ import {
 } from "@/lib/validation/assignment";
 import { stageUpdateSchema } from "@/lib/validation/stage";
 import { clientIdSchema } from "@/lib/validation/client";
-import { withAuth } from "@/lib/current-user";
+import { canManage, withAuth } from "@/lib/current-user";
 import { failWith, runAction } from "@/lib/actions";
 
+// WHO MAY CREATE AN ASSIGNMENT, and why the checks below exist in app code at
+// all when RLS already enforces them.
+//
+// The rule: a manager or supervisor may assign work to anyone in their
+// division, on any client, onboarded or not. An employee may create work only
+// for THEMSELVES, and only on a client whose onboarding has been approved.
+//
+// The self-assign restriction is what stops the new capability turning into a
+// way to put work on a colleague's plate: an employee scheduling their own VAT
+// return is routine, an employee silently making someone else responsible for
+// it is not — that is a manager's decision, and it is the assignment list a
+// manager reads to plan the week.
+//
+// Both rules are enforced twice, deliberately, and the two copies are not
+// equivalent. The database is the boundary: assignments_insert_self_or_managers
+// (migration 20260801100000) refuses the row outright, and would still refuse
+// it if this function were bypassed or a future caller forgot to check. What
+// the checks here buy is a sentence the user can act on — without them a
+// refusal arrives as `42501 new row violates row-level security policy`, which
+// runAction correctly turns into "Something went wrong. Please try again.",
+// advice that is both useless and wrong, since trying again cannot help.
 export async function createAssignment(formData: FormData) {
   // The client id is echoed back in the failure redirect, so it is checked
   // before it goes anywhere near a URL.
@@ -38,7 +59,34 @@ export async function createAssignment(formData: FormData) {
   const assignment = await runAction(
     { name: "createAssignment", returnTo: newAssignmentPath },
     () =>
-      withAuth(async (tx) => {
+      withAuth(async (tx, user) => {
+        if (!canManage(user)) {
+          if (employeeId !== user.id) {
+            failWith(newAssignmentPath, "You can only assign work to yourself.");
+          }
+
+          // Read the client rather than trusting the form: whether it is
+          // onboarded is not something the request carries, and the page that
+          // rendered the form may be stale. RLS-filtered, so an invisible
+          // client is indistinguishable from a missing one — which is the
+          // answer we want to give either way.
+          const client = await tx.client.findFirst({
+            where: { id: clientId, deletedAt: null },
+            select: { onboardingApproved: true },
+          });
+
+          if (!client) {
+            notFound();
+          }
+
+          if (!client.onboardingApproved) {
+            failWith(
+              newAssignmentPath,
+              "This client's onboarding is not approved yet — a manager must approve it first.",
+            );
+          }
+        }
+
         const created = await tx.assignment.create({
           data: {
             clientId,

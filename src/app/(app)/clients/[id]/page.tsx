@@ -59,6 +59,11 @@ export default async function ClientDetailPage({
   const clientDivision = divisions.find((division) => division.id === client.divisionId);
 
   const canEdit = canManage(user);
+  // Editing the client and approving its onboarding stay manager-only; creating
+  // an assignment no longer is. An employee may start their own work here once
+  // the client is onboarded — the same rule the form and the INSERT policy
+  // apply, stated here so they are not offered a button that leads to a refusal.
+  const canCreateAssignment = canEdit || client.onboardingApproved;
   const updateClientWithId = updateClient.bind(null, client.id);
   const approveOnboardingWithId = approveOnboarding.bind(null, client.id);
 
@@ -78,7 +83,7 @@ export default async function ClientDetailPage({
           </>
         }
         action={
-          canEdit ? (
+          canCreateAssignment ? (
             <LinkButton href={`/assignments/new?clientId=${client.id}`}>
               <Plus />
               New assignment

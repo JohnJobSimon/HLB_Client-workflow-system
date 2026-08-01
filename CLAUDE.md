@@ -1018,3 +1018,98 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
   - A native select's open popup is drawn by the OS and does not appear in
     screenshots, so the grouping was verified from the DOM rather than a
     picture.
+- [x] Employees can create their own assignments (2026-08-01)
+  Creating an assignment was manager/supervisor-only. Any employee can now
+  create one **for themselves**, on a client that is **already onboarded**, in
+  their **own division**. No approval step — it is active immediately, exactly
+  like a manager-created one. Managers/supervisors lose nothing.
+
+  - **The stated assumption — "this needs no RLS change, just an INSERT-time
+    check" — was wrong, and testing it rather than reading it is what found
+    that.** Employee A, inserting an assignment for themselves on a client they
+    already worked on, was refused by *three* separate things:
+    1. `assignments_write_managers` — `42501 new row violates row-level
+       security policy for table "assignments"`. Manager-only, full stop.
+    2. `stages_insert_managers` — the same 42501 on `stages`. Stages are
+       generated in the same transaction, so with only (1) fixed the whole
+       transaction would still roll back. Two independent blockers; fixing
+       either alone fixes nothing, and (2) is the one that reading the
+       assignments policies would miss.
+    3. `clients_select_division` — an employee could not even *see* a client
+       they had no assignment for. Proven with a throwaway onboarded client in
+       that employee's own division: invisible, then deleted. Without this one
+       the feature only ever lets an employee add a second service to a client
+       a manager already gave them.
+  - **(3) was a decision, not a detail, and was asked before being made.**
+    Widening client visibility means every employee can see the division's
+    onboarded client list — names, TRN, contacts. Confirmed as wanted. What it
+    does *not* widen is the work: an employee still sees only their own
+    assignments, documents and stages on those clients, which is the assertion
+    that had to keep passing and did.
+  - **Migration `20260801100000_employee_create_assignments`** rewrites the
+    three policies above, adds `client_is_onboarded()` (a SECURITY DEFINER
+    lookup, like `client_division_id()` beside it — a policy on `assignments`
+    reading the RLS-protected `clients` directly is exactly the recursion fixed
+    in 20260724103000), and keeps every predicate scoped to the caller's own
+    division. Rollback-safe: each new policy is strictly *wider* than the one it
+    replaces, with the manager branch unchanged, so the previous deployment
+    keeps working against a database carrying them.
+    - The `employee_has_assignment_for_client()` branch on clients is **kept**
+      rather than replaced by `onboarding_approved`. An employee can be assigned
+      to a client mid-onboarding, and can see it today; swapping the branch out
+      would have quietly removed that.
+    - The onboarding requirement is on the **employee branch only**. Managers
+      could always create work on a client mid-onboarding (the form warns, it
+      does not block), and tightening that here would be an unrelated
+      restriction smuggled into this migration. Asserted as a regression.
+  - **The self-assign rule is enforced twice, and the copies are not
+    redundant.** The policy is the boundary and would refuse a forged row even
+    if the action were bypassed. The check in `createAssignment` exists so the
+    refusal is a sentence — without it a 42501 reaches `runAction` and becomes
+    "Something went wrong. Please try again.", which is both useless and false,
+    since retrying cannot help. Same reasoning for the onboarding check, which
+    re-reads the client rather than trusting a form that may be stale.
+  - **UI**: the employee-selector is a disabled field showing the caller's own
+    name plus a hidden input carrying their id — a disabled control submits
+    nothing, so both are needed. Managers keep the full dropdown. On a client
+    pending onboarding an employee gets the explanation and **no form** rather
+    than a form that cannot succeed; a manager still gets the form and the
+    existing warning. The "New assignment" button on client detail is no longer
+    `canManage`-gated — it now shows to anyone who could actually use it, while
+    editing the client and approving onboarding stay manager-only.
+  - **`scripts/check-employee-assignments.ts`** — 18 checks at both layers, all
+    pass, on throwaway clients it creates and removes (in a `finally`, so a red
+    run leaves nothing behind). The controls are the point: A *can* create for
+    themselves on an onboarded client and the stages *do* generate, so the four
+    42501s around them cannot be a broken fixture; and the honest POST differs
+    from the forged one only in `employeeId`.
+  - **Two harness traps worth recording, because both produced a confident
+    wrong answer first.** A plain POST to a page does **not** invoke a React
+    server action — Next re-renders and returns 200, which looks exactly like
+    "the action ran and refused". Nor is urlencoded enough: these forms are
+    `encType="multipart/form-data"`, and the `$ACTION_ID` field is only honoured
+    on a multipart body. Until both were fixed, three checks failed while the
+    code was correct. The paired "…and wrote nothing" row counts are what
+    distinguish a real refusal from a request that never reached the action.
+  - **`scripts/check-rls-multi-user.ts` updated, deliberately.** Two of its
+    assertions flipped — B now sees A's client at both layers — and that is the
+    change, not a regression: A's client is onboarded and B is in the same
+    division. Run first *before* editing it, to see exactly which two moved and
+    confirm nothing else did. C (other division) is unaffected, and B still gets
+    null/404 for A's assignment, document and stages.
+  - **Regression, verified not assumed:** a manager can still assign to another
+    employee with the priority and due date they chose and full stage
+    generation (end to end over HTTP), still create on a client pending
+    onboarding, and still sees the full employee dropdown and the grouped
+    service list in the browser. `check-trash.ts` passes in full,
+    `check-rls-multi-user.ts` passes with the two updated expectations, and
+    `next build` type-checks clean with no console or server errors.
+  - **Walked in the browser as employee A**: "New assignment" now offered on the
+    client page while Details stays read-only, the assigned-employee field shows
+    "RLS Employee A" disabled with no dropdown, creating it landed on the
+    assignment with Data Entry → Review → MIS generated, and it appeared on
+    their own dashboard. Throwaway assignment deleted; the count is back to 5.
+  - **Not done:** nothing in `/management` changed — an employee-created
+    assignment shows up in the division overview like any other, which is what
+    a manager should see. No notification to the manager that an employee
+    created work; if that is wanted it is a separate piece.
