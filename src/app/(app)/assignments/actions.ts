@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import {
   assignmentIdSchema,
   assignmentNotesSchema,
+  assignmentScheduleSchema,
   assignmentSchema,
 } from "@/lib/validation/assignment";
 import { stageUpdateSchema } from "@/lib/validation/stage";
@@ -218,6 +219,72 @@ export async function updateAssignmentNotes(assignmentId: string, formData: Form
 
   // Only the page being looked at. /dashboard and /management do not show notes
   // and are dynamic anyway — see the note on updateStageStatus below.
+  revalidatePath(returnTo);
+}
+
+// The due date and priority of an existing assignment.
+//
+// WHAT MAY CHANGE, and what may not. Only these two. A deadline gets pushed and
+// a job becomes urgent — those are ordinary facts about work in progress. Which
+// client it is for, which service it is, and whose job it is are decisions made
+// when the assignment is created: the client and service fix the stage list
+// that has already been generated and partly completed, and re-pointing
+// employee_id is how work would quietly land on someone else's plate, which is
+// the same thing createAssignment refuses to let an employee do. Changing any
+// of those is deleting this assignment and creating another one, and the trash
+// makes that possible without pretending it was an edit.
+//
+// WHO MAY EDIT: the assigned employee, or a manager/supervisor in the client's
+// division — the same rule as the notes below, enforced the same way and for
+// the same reason. The RLS-filtered read *is* the permission check, because
+// assignments_select_own_or_division and assignments_update_own_or_managers
+// carry an identical predicate; restating it here as `employeeId === user.id ||
+// canManage(user)` would put a second copy of the division rule in the app.
+// The UPDATE still runs under the write policy, so the database remains the
+// boundary — see updateAssignmentNotes for the full argument.
+//
+// The soft-delete trigger (20260727120000) is not in the way: it raises only
+// when deleted_at itself changes, so an employee rescheduling their own work
+// does not trip it.
+export async function updateAssignmentSchedule(assignmentId: string, formData: FormData) {
+  const returnTo = `/assignments/${assignmentId}`;
+
+  const parsed = assignmentScheduleSchema.safeParse({
+    assignmentId,
+    dueDate: formData.get("dueDate"),
+    priority: formData.get("priority"),
+  });
+  if (!parsed.success) {
+    failWith(returnTo, parsed.error.issues[0].message);
+  }
+
+  // An empty date field clears the deadline. new Date("YYYY-MM-DD") is UTC
+  // midnight per spec, which is the convention every read of this column
+  // assumes (see src/lib/due-date.ts) and the same one createAssignment uses.
+  const dueDate = parsed.data.dueDate === "" ? null : new Date(parsed.data.dueDate);
+
+  await runAction({ name: "updateAssignmentSchedule", returnTo }, () =>
+    withAuth(async (tx) => {
+      const existing = await tx.assignment.findFirst({
+        where: { id: parsed.data.assignmentId, deletedAt: null },
+        select: { id: true },
+      });
+
+      // Invisible under RLS, or in the trash — the same 404 the detail page
+      // gives, so this reveals nothing about whether it exists.
+      if (!existing) {
+        notFound();
+      }
+
+      await tx.assignment.update({
+        where: { id: parsed.data.assignmentId },
+        data: { dueDate, priority: parsed.data.priority },
+      });
+    }),
+  );
+
+  // Only the page being looked at, as with the note below: /dashboard and
+  // /management are dynamic and re-render on navigation anyway.
   revalidatePath(returnTo);
 }
 

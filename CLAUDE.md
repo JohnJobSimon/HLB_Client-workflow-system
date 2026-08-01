@@ -1113,3 +1113,131 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     assignment shows up in the division overview like any other, which is what
     a manager should see. No notification to the manager that an employee
     created work; if that is wanted it is a separate piece.
+- [x] Editable deadline/priority + workload drill-down (2026-08-01)
+  Two requests in one pass, plus a real bug the second one's regression check
+  turned up. **No migration and no new policy for any of it** — and that claim
+  was tested rather than read off the policy text, because the last time it was
+  assumed (20260801100000) it turned out to be three separate refusals.
+
+  **1. Deadline and priority are editable after creation.**
+  - A "Deadline and priority" card on the assignment detail page, placed first
+    so the page still runs most-structured to least. Two fields and a save.
+  - **Only those two fields, deliberately.** Client, service and assigned
+    employee stay fixed: the first two fix the stage list that has already been
+    generated and partly completed, and re-pointing `employee_id` is exactly the
+    "put work on a colleague's plate" move `createAssignment` refuses an
+    employee. Changing any of them is deleting the assignment and creating
+    another, which the trash already makes possible without calling it an edit.
+    `assignmentScheduleSchema` is a new schema rather than a reuse of
+    `assignmentSchema`, so those ids are not even accepted on the request —
+    asserted over HTTP, by posting them and confirming nothing moved.
+  - **Who may edit: the same rule as notes, enforced the same way.** The
+    RLS-filtered read *is* the permission check, because
+    `assignments_select_own_or_division` and `assignments_update_own_or_managers`
+    carry an identical predicate — so "can see it" and "may reschedule it" are
+    one question, and the app holds no second copy of the division rule. The
+    UPDATE still runs under the write policy, so the database stays the
+    boundary; the read buys a truthful 404 instead of "0 rows updated" surfacing
+    as "Something went wrong".
+  - The soft-delete trigger is not in the way: it raises only when `deleted_at`
+    itself changes, so an employee rescheduling their own work does not trip it.
+  - Clearing the date is supported and means "no deadline" — the state the
+    create form produces when the field is left blank. `toDateInputValue()` was
+    added to `due-date.ts` rather than formatting at the form, because the value
+    must be read in **UTC** for the reason that file already documents;
+    formatting it locally would offer the wrong day in the picker and shift the
+    deadline on save.
+  - Both controls are keyed on their saved value, like `StatusSelect` and the
+    notes textarea — React does not re-apply `defaultValue` to an element
+    already on the page. Confirmed in the browser: the refs change after a save.
+
+  **2. "Workload per employee" drills down.**
+  - Each name in the table links to `/management/employees/[id]`, showing that
+    employee's open assignments — the same `status <> completed` set the row
+    counts, so the list length matches the "Open" number that was clicked.
+  - **The link is on the name, not the `<tr>`.** A row cannot contain an anchor,
+    and wrapping every cell would announce five links to the same place; the
+    existing row hover is what makes the strip read as one target.
+  - `findMyOpenAssignments` → **`findOpenAssignmentsForEmployee`**: the name was
+    a lie the moment a manager could ask for someone else's list. RLS decides
+    whether that is allowed, so there is no second rule in the query.
+  - **The row rendering was extracted, not rewritten** —
+    `src/components/AssignmentList.tsx`, now shared by the dashboard and the
+    drill-down, so what a manager sees when they click an employee is
+    character-for-character the row that employee reads on their own dashboard.
+    Deliberately *not* used by the client detail page or the management overdue
+    list: those lead with a different field because the reader already knows the
+    one this component leads with, and a prop for "which line goes first" is a
+    component that no longer decides anything.
+  - **No new policy, demonstrated.** `users_select_division_for_managers` makes
+    an out-of-division employee resolve to null (→ 404) and
+    `assignments_select_own_or_division` scopes the list, so the page repeats no
+    division rule of its own. The `canManage` gate on top is the same one
+    `/management` carries, for the same reason.
+
+  **3. Bug found by the regression check: due dates in the division overview
+  were a day early on any non-UTC server. Real, fixed.**
+  - Noticed because the same assignment read "Overdue by 9 days" on `/management`
+    and "Overdue by 8 days" on `/dashboard`. `due_date` is `timestamp` with no
+    zone, and `json_build_object` renders it as `"2026-08-07T00:00:00"` — no Z,
+    no offset — which `new Date()` parses as **server-local**. On this laptop
+    (Asia/Dubai) that became `2026-08-06T20:00Z`, and `dueDateInfo`, which reads
+    a due date in UTC on purpose, then reported the day before.
+  - **The mirror image of the bug fixed in `due-date.ts`**, and worth naming as
+    such: that one was correct on a Dubai laptop and wrong on Vercel; this one is
+    correct on Vercel (UTC, where the local parse happens to agree) and wrong
+    everywhere else — so looking at production could never have caught it.
+  - Fixed in the SQL with `at time zone 'UTC'`, which makes the JSON carry
+    `+00:00` and pins the parse wherever it runs. Applied to all three
+    json_agg timestamps in `queries.ts`, because it is one bug with three call
+    sites: the overdue list's `dueDate`, the trash's `deletedAt` (printed in
+    Asia/Dubai, so it was off by the server's offset and could cross midnight),
+    and a stage's `completedAt`.
+  - `scripts/check-json-timestamps.ts` re-runs itself under **TZ=UTC and
+    TZ=Asia/Dubai** and requires the same answer from both — neither zone alone
+    can catch this. Its control is the design: alongside the real query it parses
+    the **unfixed** expression and asserts that under Asia/Dubai it disagrees by
+    exactly 4h (0h under UTC), so the script cannot pass by measuring nothing.
+    Every assertion compares a json_agg value against the same instant read as a
+    plain column, which the driver maps itself — the reference is the database,
+    not a hardcoded date.
+
+  - **New check scripts, all passing.** `check-assignment-schedule.ts` (15
+    checks) proves both halves of the edit rule at the database and through the
+    real action: A can reschedule their own and clear the date; B (same
+    division) and C (other division) move 0 rows and the row still holds what A
+    left; and the **manager branch was isolated** the way the notes check did it
+    — every assignment in the manager's division is also assigned to the
+    manager, so `employee_id = auth.uid()` masks the division branch until one
+    assignment is temporarily pointed at somebody else (the policy keys off the
+    *client's* division), with C refused on that same row as the control, then
+    the fixture restored. `check-workload-drilldown.ts` (21 checks) covers
+    manager 200 / other-division 404 / nonexistent 404, all three employees
+    404 even for their own id, and — asserted directly, because it is what would
+    leak if the `canManage` gate were ever removed — that the query underneath
+    returns nothing when a non-manager asks for a colleague.
+  - **Harness gotcha, and it contradicts what `check-employee-assignments.ts`
+    looks for.** An *unbound* server action renders one `$ACTION_ID_<hash>`
+    input; a **bound** one (`action.bind(null, id)`, which is how every action on
+    the assignment page is wired) renders `$ACTION_REF_n` plus one `$ACTION_n:i`
+    per bound argument, and searching for `$ACTION_ID_` finds only the layout's
+    Sign out button. The schedule check therefore takes the hidden fields
+    wholesale from the form and HTML-decodes them, since the bound arguments
+    carry JSON inside an attribute.
+  - **Regression, measured not eyeballed.** Card alignment is unchanged: on the
+    assignment page "Deadline and priority", Stages, Documents, Notes and Delete
+    all start at 25px from the card edge, and on `/management` all three cards
+    plus the workload table's first and last columns still sit at 25px. Type
+    scale unchanged (h1 and stat values 24px, card titles 16px). Nav
+    `scrollWidth` 498 = `clientWidth` at both 1280 and 1100, not clipped, and no
+    horizontal overflow at 1280/1100/375 — the header was not touched. The five
+    Division Overview stat tiles read the same before and after (5/1/1/0/0).
+  - **Also verified:** `check-rls-multi-user.ts`, `check-trash.ts`,
+    `check-employee-assignments.ts` and `check-due-dates.ts` (both zones) all
+    pass in full; `next build` type-checks clean; no console errors and no new
+    server errors (the `refresh_token_not_found` lines are the check scripts
+    rotating passwords out from under old sessions, as before).
+  - **Not done:** a schedule change still revalidates only the assignment page,
+    like a stage change — `/dashboard` and `/management` are dynamic and
+    re-render on navigation. No history of who changed a deadline or when;
+    `notes_updated_at` has no equivalent here and was not asked for.
