@@ -18,6 +18,22 @@ export const assignmentSchema = z.object({
 
 export type AssignmentInput = z.infer<typeof assignmentSchema>;
 
+// Editing an existing assignment's schedule. Deliberately only the two fields
+// that legitimately move after the work has started: a deadline gets pushed and
+// a job becomes urgent, but which client, which service and whose job it is are
+// decisions made at creation. Reusing assignmentSchema here would have accepted
+// clientId/serviceId/employeeId on the request and invited a caller to send
+// them.
+//
+// dueDate is required as a field but may be empty, which clears it — an
+// assignment with no deadline is a real state (the create form allows it), so
+// the edit form has to be able to return to it.
+export const assignmentScheduleSchema = z.object({
+  assignmentId: z.uuid("Invalid assignment"),
+  dueDate: z.iso.date("Invalid due date").or(z.literal("")),
+  priority: z.enum(["normal", "urgent"], { message: "Invalid priority" }),
+});
+
 // A ceiling, not a feature: notes are a paragraph of context, and without a
 // bound a single request could push an arbitrary amount of text into the row.
 // The textarea carries the same number as maxLength so the limit is visible

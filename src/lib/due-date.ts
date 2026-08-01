@@ -63,6 +63,15 @@ const displayFormat = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
 });
 
+// The value a <input type="date"> expects, which is the same YYYY-MM-DD the
+// form posts back. It lives here rather than at the form because it has to be
+// read in UTC for the reason set out above — a due date's stored instant IS its
+// calendar day at UTC midnight, so formatting it in any other zone would offer
+// the wrong day in the picker and silently shift the deadline on save.
+export function toDateInputValue(dueDate: Date): string {
+  return storedDayFormat.format(dueDate);
+}
+
 export interface DueDateInfo {
   urgency: DueDateUrgency;
   /** Positive when overdue, negative when still in the future. */
