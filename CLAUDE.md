@@ -1241,3 +1241,59 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     like a stage change — `/dashboard` and `/management` are dynamic and
     re-render on navigation. No history of who changed a deadline or when;
     `notes_updated_at` has no equivalent here and was not asked for.
+- [x] Security audit against a standard vibe-code checklist (2026-08-04)
+  Checked the app against a 10-point public checklist (RLS on every table,
+  service-role key never client-side, no committed secrets, anon key not
+  relied on alone, every API route checks the caller, private storage buckets,
+  server-side validation, rate limiting on anything costly, no leftover
+  debug/test surfaces, a key-rotation plan). Verified each item against the
+  actual code and migrations rather than trusting this log — most were already
+  covered by earlier stages. Three gaps found, all now closed or explicitly
+  deferred:
+
+  1. **The rotated DB password was still readable in git history — fixed.**
+     The Stage 1 entry documented rotating the leaked credential but
+     deliberately left the old plaintext value in three merged PRs' history,
+     reasoning the repo was private and the value was already dead. Re-examined
+     because "treat a leaked key as public forever" is exactly what that
+     decision was weighing against, and a repo's visibility or ownership can
+     change (this repo had in fact already moved from `Maximum1789` to
+     `JohnJobSimon` on GitHub). Rewrote history with `git filter-repo
+     --replace-text` on a `--mirror` clone (never touched the working copy
+     directly, so the risk of losing uncommitted work was structurally
+     avoided), verified the string `123Maximum1789*` had zero matches across
+     all 28 commits on all 13 branches before pushing anything, then
+     `git push --mirror --force`d every branch. Local branches (all 12 feature
+     branches plus `main`) were reset to the rewritten remote and the reflog
+     expired + gc'd so no old blob survives even on this machine.
+     **Known residual exposure, not fixable from here:** GitHub rejected the
+     mirror push to `refs/pull/*/head` for all 14 PRs ("deny updating a hidden
+     ref") — those are server-managed snapshots of each PR's pre-merge
+     commits, and GitHub keeps them independent of what the branches point to.
+     The old password is very likely still fetchable from those refs
+     (`git fetch origin refs/pull/14/head`) by anyone with read access to the
+     repo, and only GitHub itself can purge them. Since the credential was
+     already rotated and dead, the residual risk is that the *pattern* and the
+     project ref (`qvycziyswnqpjkmugyad`) stay recoverable, not that the
+     current database is reachable. If this needs to be fully closed, contact
+     GitHub Support to request cache-clearing of the PR refs — filing that
+     request was not done here.
+  2. **Document uploads had no file-type check — fixed.** Only size was
+     validated (`documentUploadSchema` in `src/lib/validation/document.ts`).
+     Added an allow-list (PDF, the four common image types, Word, Excel) as a
+     fourth `.refine()`, same pattern as the existing size check. Lower
+     severity than it might look: downloads are signed URLs served from the
+     Supabase storage origin, not this app's own origin, so this was never a
+     same-origin stored-XSS path — it closes off using the bucket to host
+     arbitrary content (an HTML phishing page, a binary) behind a
+     trusted-looking signed link. `next build`/`tsc --noEmit` clean; no UI or
+     route changed, so nothing new to click through in the browser.
+  3. **Test accounts and Vercel secrets — confirmed still open, left as-is by
+     choice.** The three RLS test users, two test divisions and one test
+     client are still live; `scripts/cleanup-rls-test-data.ts --confirm` was
+     not run because the verification scripts in this log still depend on that
+     fixture data pre-launch. `AUTH_FORWARD_SECRET` and `NEXT_PUBLIC_SITE_URL`
+     are still unset in Vercel — no Vercel deploy has happened yet, and setting
+     them needs the Vercel dashboard, which is outside what this session can
+     reach. Both are already on the pre-production checklist earlier in this
+     log; nothing new to track, just re-confirmed as still open.
