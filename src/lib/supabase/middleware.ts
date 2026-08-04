@@ -22,7 +22,17 @@ import { USER_ID_HEADER, USER_SIG_HEADER, signUserId } from "@/lib/auth-forward"
 // /reset-password is deliberately NOT here. By the time it renders,
 // /auth/confirm has established a session, so the ordinary gate below is what
 // keeps a stranger off the page that sets a password.
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/robots.txt"];
+// /auth/callback must be here for the same reason /auth/confirm is: it is the
+// page that turns an emailed link into a session, so by definition the visitor
+// has no session when they arrive. Gating it would bounce every invitation and
+// every password reset to /login.
+const PUBLIC_PATHS = [
+  "/login",
+  "/forgot-password",
+  "/auth/confirm",
+  "/auth/callback",
+  "/robots.txt",
+];
 
 export { USER_ID_HEADER, USER_SIG_HEADER };
 

@@ -80,13 +80,35 @@ async function main() {
   const { findOpenAssignmentsForEmployee } = await import("../src/lib/queries");
 
   const manager = await prisma.user.findFirstOrThrow({ where: { role: "manager" } });
-  // Someone the manager genuinely manages: a division colleague if one exists,
-  // otherwise the manager's own row. Either way the assertions below are about
-  // the caller's division, not about which particular name is in it.
+  // Someone the manager genuinely manages, and specifically someone who has
+  // open work — the assertion below is "a manager can see a colleague's open
+  // assignments", so picking a colleague who has none tests nothing and fails
+  // for the wrong reason.
+  //
+  // This used to be a bare findFirst over the division, which happened to land
+  // on a colleague with assignments. It broke the moment anyone else was added
+  // to that division — and inviting people is now a two-click operation, so
+  // "whoever comes back first" is no longer a safe assumption. Falls back to a
+  // colleague without work, then to the manager's own row, so the file still
+  // runs on a sparsely populated database; the refusal checks further down do
+  // not depend on this choice.
+  const withOpenWork = await prisma.user.findFirst({
+    where: {
+      divisionId: manager.divisionId,
+      id: { not: manager.id },
+      deletedAt: null,
+      assignments: {
+        some: { status: { not: "completed" }, deletedAt: null, client: { deletedAt: null } },
+      },
+    },
+  });
+
   const managed =
+    withOpenWork ??
     (await prisma.user.findFirst({
-      where: { divisionId: manager.divisionId, id: { not: manager.id } },
-    })) ?? manager;
+      where: { divisionId: manager.divisionId, id: { not: manager.id }, deletedAt: null },
+    })) ??
+    manager;
 
   // ------------------------------------------------------------------ DB layer
   console.log("DATABASE LAYER — withRLS() as each identity\n");

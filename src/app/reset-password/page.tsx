@@ -13,7 +13,7 @@ export default async function ResetPasswordPage({
 }) {
   const { error, welcome } = await searchParams;
 
-  // Reached only with the session that /auth/confirm established from the
+  // Reached only with the session that /auth/callback established from the
   // emailed link. Someone who navigates here directly has proved nothing, and
   // is sent to ask for a link of their own.
   const supabase = await createClient();

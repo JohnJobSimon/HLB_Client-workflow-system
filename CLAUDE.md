@@ -1438,3 +1438,68 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
     access, and changing them is a decision with more consequences than a text
     edit); no audit trail of who suspended whom beyond the structured logs; no
     bulk actions; supervisors and managers still have identical permissions.
+- [x] Emailed links never worked — fixed (2026-08-04)
+  Reported from real use: an invitation was sent to a real address, the email
+  arrived, "Accept invitation" was clicked, and it landed on **"That link has
+  expired or has already been used."** for a link about ninety seconds old.
+
+  - **Cause, traced rather than guessed.** `admin.generateLink()` mints the exact
+    URL the email carries, so following it with `redirect: "manual"` shows what
+    Supabase actually does. It points at Supabase's own `/auth/v1/verify`, which
+    verifies the token **itself** and then 303s to our `redirect_to` with the
+    session in the URL **fragment**:
+    `…/auth/confirm#access_token=…&refresh_token=…&type=invite` — query string
+    **empty**. A fragment is never transmitted to the server, so `/auth/confirm`
+    (a route handler) saw no `token_hash` and no `code`, concluded the link had
+    no token, and redirected to `/forgot-password?error=expired`.
+  - **This was never an invite bug.** The same trace on a `recovery` link lands
+    identically, so **password reset has been broken since it was built** in the
+    launch-hardening pass. That entry said the flow "cannot be verified locally —
+    it depends on an email actually arriving", and it was then never verified at
+    all. The employee invite is simply the first thing that made somebody click a
+    real link. Two features, one latent defect, unnoticed for a week.
+  - **The comment in `/auth/confirm` predicted the shape of this and still got it
+    wrong**: it said "two shapes arrive here because Supabase's link format
+    depends on how the project is configured, and a flow that silently works for
+    only one of them is worse than one that works for neither" — then handled
+    `token_hash` and `code`, and missed the *default*, which is neither.
+  - **Fix: `src/app/auth/callback/page.tsx`**, a client page, because only the
+    browser can read a fragment. It handles all three shapes — fragment tokens
+    (implicit, the default), `?code` (PKCE), `?token_hash&type` (customised
+    templates) — so a dashboard setting changing under us cannot break it again.
+    The @supabase/ssr browser client writes the same cookies the server reads, so
+    once `setSession` resolves the rest of the app is signed in normally.
+    It strips the fragment with `history.replaceState` before navigating, since
+    those are live credentials and would otherwise sit in browser history.
+    Added to the proxy's `PUBLIC_PATHS` — a visitor arriving from their inbox has
+    no session by definition.
+  - `safeInternalPath()` moved to `src/lib/safe-path.ts` and re-exported from
+    `site-url.ts`: the callback needs it in the browser, and `site-url.ts`
+    imports `next/headers`, which cannot cross into a Client Component. One copy
+    of the logic, two consumers.
+  - **Verified end to end, not just at the redirect.** A real Supabase invite
+    link was driven in the browser: session established, fragment cleared, landed
+    on `/reset-password?welcome=1` with the right email, password set, signed in,
+    and the profile flipped `invited → active` with `last_login_at` stamped.
+  - **Regression check added to `scripts/check-auth-flow.ts`** — and it is the
+    check whose absence let this ship. Everything there tested *our* routes with
+    parameters *we* chose; nothing tested what Supabase actually sends. It now
+    mints real invite and recovery links, follows them, asserts they land on a
+    route that runs in the browser, and records which flow the project is on
+    (currently: tokens in the fragment). Plus a source assertion that no
+    `redirectTo` still points at `/auth/confirm`, because the link-minting checks
+    supply their own `redirectTo` and would pass even if the app did not.
+    **Proven to fail when the bug is reintroduced**: pointing `/forgot-password`
+    back at `/auth/confirm` turns two checks red and names the file, and reverting
+    turns them green.
+  - **Deployment consequence, and it is a real one:** the Supabase redirect
+    allow-list must now contain `https://<domain>/auth/callback`. README §4
+    updated with the reason, not just the value. `/auth/confirm` is left in place
+    and still works for `token_hash`/`code`, so invitations already sitting in an
+    inbox are not broken by the change.
+  - **Dev-only artifact worth knowing:** on the very first load the page can sit
+    on "Signing you in" if Turbopack Fast Refresh remounts mid-flight, because
+    the once-only guard has already fired. A clean load works, and there is no
+    Fast Refresh in production. The guard stays — it stops React's double-invoked
+    effect consuming a single-use token twice, which would report a failure for a
+    link that was fine.

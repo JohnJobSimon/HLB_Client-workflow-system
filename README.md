@@ -124,13 +124,23 @@ dashboard.
 ### 4. After the first deploy
 
 1. Add the deployment URL to **Supabase → Authentication → URL Configuration**:
-   as the **Site URL**, and add `https://<your-domain>/auth/confirm` to the
-   **redirect allow-list**. Sign-in itself is `signInWithPassword` and uses no
-   redirect URL, so this does not block logging in — but invite emails link to
-   the Site URL, and the password reset link is refused by Supabase unless
-   `/auth/confirm` is on the allow-list. Inviting is how every account is
-   created, and resetting is the only way back in for a user who forgets their
-   password, so neither is optional.
+   as the **Site URL**, and add **`https://<your-domain>/auth/callback`** to the
+   **redirect allow-list** (add `/auth/confirm` too if any old invitation emails
+   are still outstanding). Sign-in itself is `signInWithPassword` and uses no
+   redirect URL, so this does not block logging in — but every invitation and
+   every password reset is refused by Supabase unless the callback is on the
+   allow-list. Inviting is how every account is created, and resetting is the
+   only way back in for a user who forgets their password, so neither is
+   optional.
+
+   **Why `/auth/callback` and not `/auth/confirm`:** Supabase's default email
+   templates verify the token at Supabase and hand the session back in the URL
+   *fragment* (`#access_token=…`). A fragment never reaches the server, so a
+   route handler cannot see it — `/auth/callback` is a client page that reads it
+   in the browser and calls `setSession`. This is not theoretical: it is the bug
+   that made the first real invitation, and every password reset ever sent, land
+   on "that link has expired". `scripts/check-auth-flow.ts` now mints real links
+   and follows them, so it fails if this is ever pointed back at a server route.
 2. Sign in on the deployed URL and open each page: `/dashboard`, `/clients`, a
    client, an assignment, `/management`, `/trash`. Upload and download one
    document — that exercises Supabase Storage's own RLS policies, which are

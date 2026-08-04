@@ -156,6 +156,162 @@ async function checkRobotsDisallowsEverything() {
   );
 }
 
+// The check whose absence let a real bug ship.
+//
+// Everything else here tests OUR routes with parameters WE chose. Nothing
+// tested the shape Supabase actually sends, and the answer turned out to be a
+// third shape neither /auth/confirm branch handled: the default email templates
+// verify the token at Supabase and hand the session back in the URL *fragment*,
+// which a server route can never see. Invitations and every password reset
+// landed on "that link has expired".
+//
+// So this mints the real links and follows them, asserting two things that
+// together keep the flow working:
+//   1. Supabase's redirect lands on a route that runs in the BROWSER, because
+//      only the browser can read a fragment.
+//   2. That route is publicly reachable, or the proxy would bounce a visitor
+//      who by definition has no session yet.
+async function checkEmailLinksLandSomewhereThatCanHandleThem() {
+  console.log("\nEmailed links land on a route that can actually read them");
+
+  const { createClient } = await import("@supabase/supabase-js");
+  const admin = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+
+  const { prisma } = await import("../src/lib/prisma");
+  const probeEmail = "auth-flow-probe@gmail.com";
+
+  try {
+    const manager = await prisma.user.findFirstOrThrow({
+      where: { role: "manager", deletedAt: null },
+      select: { id: true, divisionId: true, email: true },
+    });
+
+    const cases: { label: string; link: string | null; expectedPath: string }[] = [];
+
+    const invite = await admin.auth.admin.generateLink({
+      type: "invite",
+      email: probeEmail,
+      options: {
+        redirectTo: `${BASE_URL}/auth/callback`,
+        data: {
+          name: "Auth Flow Probe",
+          role: "employee",
+          division_id: manager.divisionId,
+          invited_by: manager.id,
+        },
+      },
+    });
+    cases.push({
+      label: "invitation",
+      link: invite.data?.properties?.action_link ?? null,
+      expectedPath: "/auth/callback",
+    });
+
+    const recovery = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email: manager.email,
+      options: { redirectTo: `${BASE_URL}/auth/callback?next=/reset-password` },
+    });
+    cases.push({
+      label: "password reset",
+      link: recovery.data?.properties?.action_link ?? null,
+      expectedPath: "/auth/callback",
+    });
+
+    for (const { label, link, expectedPath } of cases) {
+      if (!link) {
+        assert(false, `${label}: could not mint a link`, "generateLink returned nothing");
+        continue;
+      }
+
+      const response = await fetch(link, { redirect: "manual" });
+      const location = response.headers.get("location") ?? "";
+      const target = new URL(location);
+      const fragment = new URLSearchParams(target.hash.replace(/^#/, ""));
+      const carriesTokensInFragment = fragment.has("access_token");
+      const carriesTokensInQuery =
+        target.searchParams.has("token_hash") || target.searchParams.has("code");
+
+      assert(
+        target.pathname === expectedPath,
+        `${label} redirects to ${expectedPath}`,
+        `${target.pathname}`,
+      );
+
+      // Documents which flow this project is actually on, and fails loudly if
+      // Supabase is reconfigured onto another one — because the destination
+      // must be able to handle whichever it is.
+      assert(
+        carriesTokensInFragment || carriesTokensInQuery,
+        `${label} carries a credential we can act on`,
+        carriesTokensInFragment ? "in the URL fragment (implicit flow)" : "in the query string",
+      );
+
+      // The fragment case is the one that broke. A server route cannot read it,
+      // so the destination has to be a page the browser executes.
+      if (carriesTokensInFragment) {
+        const html = await (await fetch(`${BASE_URL}${expectedPath}`)).text();
+        assert(
+          html.includes("Verifying your link") || html.includes("Signing you in"),
+          `${label}: ${expectedPath} renders the browser-side handler`,
+          "client page served",
+        );
+      }
+    }
+
+    // Reachable without a session — a visitor arriving from their inbox has none.
+    const status = (await fetch(`${BASE_URL}/auth/callback`, { redirect: "manual" })).status;
+    assert(status === 200, "/auth/callback is reachable signed out", `${status}`);
+
+    // Everything above mints its own links, so on its own it would still pass if
+    // the APP were pointed back at the server route. This is the assertion that
+    // actually pins the regression: no code path may send an emailed link to
+    // /auth/confirm, because that route cannot read a fragment.
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+
+    const sources: string[] = [];
+    (function walk(dir: string) {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(entry)) sources.push(full);
+      }
+    })("src");
+
+    const offenders = sources.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return /redirectTo:\s*`[^`]*\/auth\/confirm/.test(text);
+    });
+
+    assert(
+      offenders.length === 0,
+      "no redirectTo in src/ still points at /auth/confirm",
+      offenders.length ? offenders.join(", ") : "none",
+    );
+
+    const pointingAtCallback = sources.filter((file) =>
+      /redirectTo:\s*`[^`]*\/auth\/callback/.test(readFileSync(file, "utf8")),
+    );
+    assert(
+      pointingAtCallback.length >= 2,
+      "CONTROL: redirectTo -> /auth/callback found in the invite and reset paths",
+      `${pointingAtCallback.length} files`,
+    );
+  } finally {
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    for (const user of list.users.filter((u) => u.email === probeEmail)) {
+      await admin.auth.admin.deleteUser(user.id);
+    }
+    await prisma.user.deleteMany({ where: { email: probeEmail } });
+    await prisma.$disconnect();
+  }
+}
+
 async function main() {
   ({ safeInternalPath } = await import("../src/lib/site-url"));
 
@@ -166,6 +322,7 @@ async function main() {
   checkNextParameterCannotLeaveTheSite();
   await checkSecurityHeaders();
   await checkRobotsDisallowsEverything();
+  await checkEmailLinksLandSomewhereThatCanHandleThem();
 
   console.log(failures === 0 ? "\nAll checks passed." : `\n${failures} check(s) FAILED.`);
   process.exit(failures === 0 ? 0 : 1);

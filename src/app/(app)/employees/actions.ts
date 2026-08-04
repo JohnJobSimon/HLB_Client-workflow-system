@@ -240,7 +240,7 @@ export async function inviteEmployee(formData: FormData) {
         invited_by: actor.id,
         status: "invited",
       },
-      redirectTo: `${await siteOrigin()}/auth/confirm`,
+      redirectTo: `${await siteOrigin()}/auth/callback`,
     });
 
     if (error) {
@@ -261,7 +261,7 @@ export async function inviteEmployee(formData: FormData) {
 // Two ways to put a fresh link in someone's inbox, because which one works
 // depends on state we do not control: inviteUserByEmail is the right call for
 // an account that has never been set up, but Supabase refuses it once an
-// address is registered. A recovery email reaches the same place — /auth/confirm
+// address is registered. A recovery email reaches the same place — /auth/callback
 // establishes a session and /reset-password sets the first password just as
 // well as it replaces a forgotten one — so it is the fallback rather than a
 // second-class option.
@@ -281,7 +281,7 @@ async function sendInvitationEmail(
 
   if (!restored) {
     const { error } = await adminClient().auth.admin.inviteUserByEmail(email, {
-      redirectTo: `${origin}/auth/confirm`,
+      redirectTo: `${origin}/auth/callback`,
     });
 
     if (!error) {
@@ -302,7 +302,7 @@ async function sendInvitationEmail(
   }
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${origin}/auth/confirm?next=/reset-password`,
+    redirectTo: `${origin}/auth/callback?next=/reset-password`,
   });
 
   if (error) {
@@ -466,7 +466,7 @@ export async function sendPasswordReset(employeeId: string) {
   await runAction({ name: "sendPasswordReset", returnTo }, async () => {
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(employee.email, {
-      redirectTo: `${await siteOrigin()}/auth/confirm?next=/reset-password`,
+      redirectTo: `${await siteOrigin()}/auth/callback?next=/reset-password`,
     });
 
     if (error) {
