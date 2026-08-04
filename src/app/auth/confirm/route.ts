@@ -48,5 +48,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/forgot-password?error=expired", request.url));
   }
 
-  return NextResponse.redirect(new URL(next, request.url));
+  // An invited employee arrives here with a session but no password of their
+  // own — Supabase created the account without one. Sending them to /dashboard
+  // would work exactly once, until the session expired and they discovered they
+  // had no way back in. /reset-password is the page that sets a first password
+  // just as well as it replaces a forgotten one, so the invite lands there
+  // unless the link explicitly asked for somewhere else.
+  const destination =
+    parsedType.success && parsedType.data === "invite" && !searchParams.get("next")
+      ? "/reset-password?welcome=1"
+      : next;
+
+  return NextResponse.redirect(new URL(destination, request.url));
 }

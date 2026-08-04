@@ -35,7 +35,7 @@ below was checked against the actual `process.env` references in `src/`,
 | `DIRECT_URL` | `prisma.config.ts` | Migrations only. Never used at runtime |
 | `NEXT_PUBLIC_SUPABASE_URL` | app (`src/lib/supabase/*`), seeds, scripts | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | app (`src/lib/supabase/*`), seeds, scripts | Publishable anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | `prisma/seed-*.ts`, `scripts/*` only | **Never referenced by app code.** Keep it off Vercel |
+| `SUPABASE_SERVICE_ROLE_KEY` | `src/lib/supabase/admin.ts` (employee management), `prisma/seed-*.ts`, `scripts/*` | **Required since the employee management module.** Creating a login, sending an invitation, banning an account — Supabase exposes these only to service_role, so there is no RLS-friendly alternative. Server-only: the module is guarded with `import "server-only"` so a client component importing it fails the build, and the name has no `NEXT_PUBLIC_` prefix so Next will not inline it into a browser bundle |
 | `AUTH_FORWARD_SECRET` | `src/lib/auth-forward.ts` (proxy + pages) | Any 32-byte random value. Signs the user id the proxy forwards to the page so it cannot be forged. Unset = correct but slower (a full Auth check on every render) |
 | `NEXT_PUBLIC_SITE_URL` | `src/lib/site-url.ts` | The app's own public origin, used to build the link inside a password reset email. Optional locally (falls back to the request's Host header). **Set it in production** — see the note under the deploy table |
 | `PRISMA_QUERY_LOG` | `src/lib/prisma.ts` | Optional, development only — a file path to append every SQL statement to, for `scripts/check-round-trips.ts`. Ignored when `NODE_ENV=production`, because a serverless filesystem is read-only |
@@ -63,7 +63,7 @@ are needed; two are deliberately left out.
 | `AUTH_FORWARD_SECRET` | **Must be set.** Generate a fresh one: `openssl rand -base64 32`. Without it the app still behaves correctly, it just pays ~200ms of Supabase Auth on every render |
 | `NEXT_PUBLIC_SITE_URL` | **Must be set** to the deployment's own origin, e.g. `https://workflow.example.com` — no trailing slash |
 | `DIRECT_URL` | **Not needed.** Migrations are run from a laptop, not from the build |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Do not add.** No app code reads it; it is a full bypass of every RLS policy |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Must be set** (this reversed with the employee management module — it used to say "do not add"). Without it `/employees` renders read-only and every account action fails with a clear banner rather than a mystery. It is still a full bypass of every RLS policy, so treat it as the most sensitive value in the project: set it only as an encrypted Vercel environment variable, never in `NEXT_PUBLIC_*`, and rotate it in the Supabase dashboard if it is ever pasted anywhere it should not be |
 
 `NEXT_PUBLIC_SITE_URL` is not a convenience. Without it, `siteOrigin()` falls
 back to the request's `Host` header — which the client controls — so a request

@@ -41,7 +41,13 @@ export default async function LoginPage({
               ? "Invalid email or password."
               : error === "throttled"
                 ? throttleMessage(wait)
-                : "Please fill in both fields."}
+                : // Deliberately says who to contact rather than only what is
+                  // wrong: a suspended employee cannot resolve this themselves,
+                  // and without a next step the natural response is to keep
+                  // retrying a password that will never work.
+                  error === "suspended"
+                  ? "This account has been suspended. Please contact your manager."
+                  : "Please fill in both fields."}
           </AuthNotice>
         )}
         <Field label="Email">

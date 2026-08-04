@@ -38,6 +38,12 @@ export const RATE_LIMITS = {
   // is billed, and a signed URL is a Storage API call.
   upload: { limit: 30, windowSeconds: HOUR },
   download: { limit: 120, windowSeconds: HOUR },
+  // Every one of these sends a real email on the firm's sending domain, so the
+  // budget protects deliverability as much as cost — a burst of invitations
+  // that bounces is how a domain's reputation is spent. Keyed per manager
+  // rather than per recipient: onboarding a new intake means several invites in
+  // a row, which is legitimate, while one account emitting hundreds is not.
+  employeeInvite: { limit: 20, windowSeconds: HOUR },
 } satisfies Record<string, RateLimitRule>;
 
 // Bucket names are built in this one place so the namespace stays coherent and
@@ -51,6 +57,7 @@ export const bucketFor = {
   passwordResetIp: (ip: string) => `reset:ip:${ip}`,
   upload: (userId: string) => `upload:user:${userId}`,
   download: (userId: string) => `download:user:${userId}`,
+  employeeInvite: (userId: string) => `employee-invite:user:${userId}`,
 };
 
 export type RateLimitCheck = { bucket: string; rule: RateLimitRule };

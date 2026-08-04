@@ -9,9 +9,9 @@ import { MIN_PASSWORD_LENGTH } from "@/lib/validation/auth";
 export default async function ResetPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; welcome?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, welcome } = await searchParams;
 
   // Reached only with the session that /auth/confirm established from the
   // emailed link. Someone who navigates here directly has proved nothing, and
@@ -26,8 +26,20 @@ export default async function ResetPasswordPage({
   }
 
   return (
-    <AuthShell title="Choose a new password" subtitle={user.email ?? "Your account"}>
+    <AuthShell
+      // Same form, two arrivals: an invited employee setting a first password
+      // and someone replacing one they forgot. Calling it "new" to a person who
+      // has never had one reads as a mistake, so the heading follows the route
+      // they came in on.
+      title={welcome ? "Set your password" : "Choose a new password"}
+      subtitle={user.email ?? "Your account"}
+    >
       <form action={setNewPassword} className="flex flex-col gap-4 p-6">
+        {welcome && !error && (
+          <AuthNotice tone="success">
+            Welcome. Choose a password to finish setting up your account.
+          </AuthNotice>
+        )}
         {error && <AuthNotice tone="error">{error}</AuthNotice>}
         <Field label="New password">
           <input

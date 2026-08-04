@@ -182,13 +182,17 @@ the rest of this section, "manager" means "manager or supervisor."
 
 ### 3.1 Getting an account
 
-Nobody can sign themselves up. An account is created only when a
-manager/supervisor sends an invite from the **Supabase dashboard**
-(Authentication → Users → Invite), specifying the new person's name, role,
-and division at invite time. The invited person receives an email, sets
-their own password, and can then sign in. There is currently no in-app
-"invite a teammate" screen — this is a Supabase-dashboard action, done by
-whoever administers the Supabase project (see §4.4).
+Nobody can sign themselves up. A manager or supervisor invites people from
+the **Employees page inside the app** (`/employees` → "Invite employee"),
+entering the person's name, email, role, an optional phone number, and the
+division — which is fixed to the inviter's own. Supabase emails them an
+invitation, they set their own password, and they can then sign in. Their
+account shows as **Invited** until they sign in for the first time, at which
+point it becomes **Active** automatically.
+
+No one needs to open the Supabase dashboard for day-to-day staff changes.
+The dashboard is still where the *first* manager account has to be created,
+because there is nobody in the system to send that first invitation (§4.4).
 
 ### 3.2 What every signed-in user can do (both roles)
 
@@ -254,6 +258,12 @@ just their own assignments):
   assignments, overdue, urgent, documents outstanding, completed), a list of
   overdue work, a list of outstanding documents, and a workload table — one
   row per employee, with open-assignment counts.
+- Manage staff accounts from the **Employees page** (`/employees`): search,
+  filter by division/role/status, sort by name or date joined, and see each
+  person's status, when they were invited, when they last signed in, and how
+  much active work they hold. From the per-row Actions menu they can invite,
+  resend an invitation, send a password reset, suspend, reactivate, and
+  remove — all without touching the Supabase dashboard. See §3.6.
 - Click any employee in the workload table to **drill down** into that
   person's full open-assignment list — the same view that employee sees on
   their own dashboard.
@@ -267,10 +277,49 @@ just their own assignments):
   exactly like employees are — there is no firm-wide "super admin" role in
   the current system (see §5, "not built").
 
-### 3.5 A quick reference table
+### 3.6 Employee accounts: the three states
+
+Every account is in exactly one of three states, shown as a coloured badge on
+the Employees page:
+
+| Status | Meaning | Can they sign in? |
+|---|---|---|
+| **Invited** | The invitation email has been sent; they have not signed in yet | Only via the invitation link, to set a password |
+| **Active** | They have signed in at least once | Yes |
+| **Suspended** | A manager has suspended the account | No — they see "This account has been suspended. Please contact your manager." |
+
+Things worth knowing about how these behave:
+
+- **Invited → Active happens by itself** on the first successful sign-in.
+  Nobody marks it, and there is no approval step.
+- **Suspending signs them out.** The account is blocked at Supabase
+  immediately, and any page they have open bounces them to the sign-in screen.
+  On rare occasions a page already loading may take up to a minute to notice —
+  they cannot sign in again either way.
+- **Reactivating puts them back where they were.** Someone who had never
+  finished setting up returns to Invited (so the invitation can be resent);
+  everyone else returns to Active.
+- **Removing an employee is refused while they still hold active work**, and
+  the message says how many assignments to reassign first. This is deliberate:
+  it stops work quietly losing its owner.
+- **Removal keeps their history.** The account is disabled and disappears from
+  every list, but the record of work they completed stays attached to them —
+  necessary for an accounting firm, and the reason removal is not a hard
+  delete. Inviting the same email address again restores the same person
+  rather than creating a duplicate.
+- **Nobody can suspend, remove, or change the role of their own account** —
+  including managers. This is enforced by the database, not just hidden in the
+  interface.
+- **A manager can only ever act within their own division.** They cannot see,
+  invite into, or modify an account in another division.
+
+### 3.7 A quick reference table
 
 | Action | Employee | Manager/Supervisor |
 |---|---|---|
+| Invite / suspend / reactivate / remove employees | No | Yes (own division) |
+| See the Employees page | No | Yes |
+| Change anyone's role or division | No | No (nobody can, including their own) |
 | View clients in own division | Yes | Yes |
 | Create / edit a client | No | Yes |
 | Approve client onboarding | No | Yes |
@@ -324,15 +373,15 @@ touching the live deployment.
 ### 4.4 Create the first real accounts
 
 There's no self-signup by design (see §3.1). Someone needs to:
-1. Create at least one **manager** account first, via the Supabase
-   dashboard, so there's someone who can operate the Management view and
-   approve clients from day one.
-2. From there, that manager (or whoever holds Supabase dashboard access)
-   invites the rest of the firm's employees and managers the same way,
-   assigning each their name, role, and division at invite time.
+1. Create at least one **manager** account via the Supabase dashboard
+   (Authentication → Users → Invite), with `name`, `role: manager` and
+   `division_id` filled in as user metadata. This one has to be done in the
+   dashboard because there is nobody in the system yet to send an invitation.
+2. **Everyone else is invited from inside the app**, by that manager, on the
+   Employees page. No further dashboard access is needed for staff changes.
 
-This is a manual, one-by-one process for now — inviting a teammate is not
-yet a button inside the app itself (see §5).
+Note that a manager can only invite into their own division, so the firm
+needs one initial manager per division.
 
 ### 4.5 Connect a real email provider — before inviting real people
 
@@ -349,8 +398,12 @@ test invite and one test password reset afterward to confirm they arrive.
 1. Connect the Vercel project to this repository.
 2. Set the required environment variables (the exact list and values are in
    `README.md`'s deploy checklist) — these tell the deployed app which
-   Supabase project to talk to and provide two security keys generated
-   specifically for this deployment.
+   Supabase project to talk to and provide the security keys for this
+   deployment. **One of them, `SUPABASE_SERVICE_ROLE_KEY`, is what lets the
+   Employees page create and disable accounts.** It is the most powerful
+   credential in the project — it bypasses every access-control rule — so it
+   goes in Vercel's encrypted environment variables and nowhere else. Without
+   it the app runs fine but the Employees page becomes read-only and says so.
 3. Deploy. Vercel builds and serves the app automatically from then on;
    every future `git push` to the main branch redeploys it, and every past
    deployment stays available for instant rollback if something goes wrong.
@@ -403,8 +456,6 @@ who can:
 
 Worth knowing going in, so it isn't mistaken for a gap discovered later:
 
-- **No in-app user management.** Inviting/removing staff is a Supabase
-  dashboard action, not a screen inside the app.
 - **No notifications.** Nobody is emailed or alerted when something becomes
   overdue, when a document is requested, or when an employee creates their
   own assignment — the Management view and dashboards are pull, not push.

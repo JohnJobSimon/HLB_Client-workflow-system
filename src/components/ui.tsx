@@ -17,6 +17,7 @@
 import Link from "next/link";
 import {
   ArrowLeft,
+  Ban,
   CalendarDays,
   Circle,
   CircleAlert,
@@ -25,6 +26,7 @@ import {
   Clock,
   Eye,
   Inbox,
+  MailCheck,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -46,6 +48,13 @@ const STATUS_STYLES: Record<string, string> = {
   // priority / onboarding
   urgent: "bg-destructive-soft text-destructive-text ring-destructive-border",
   normal: "bg-surface-muted text-ink-muted ring-border",
+  // employee account status. Reusing the existing four families rather than
+  // introducing a fifth colour: "invited" is work in flight exactly like
+  // in_progress, "active" is the settled good state like completed, and
+  // "suspended" is the same wrongness as a missing document.
+  invited: "bg-info-soft text-info-text ring-info-border",
+  active: "bg-success-soft text-success-text ring-success-border",
+  suspended: "bg-destructive-soft text-destructive-text ring-destructive-border",
 };
 
 // Paired with STATUS_STYLES above: colour says how urgent, the icon says what
@@ -65,6 +74,10 @@ const STATUS_ICONS: Record<string, LucideIcon> = {
   // priority / onboarding
   urgent: TriangleAlert,
   normal: Circle,
+  // employee account status
+  invited: MailCheck, // sent, waiting on them
+  active: CircleCheck,
+  suspended: Ban,
 };
 
 export function humanize(value: string) {
@@ -278,6 +291,9 @@ const ALERT_STYLES = {
   error: "border-destructive-border bg-destructive-soft text-destructive-text",
   warning: "border-warning-border bg-warning-soft text-warning-text",
   info: "border-border bg-surface text-ink",
+  // Confirmation that something worked — the counterpart to `error`, using the
+  // same emerald that means "finished" everywhere else in the app.
+  success: "border-success-border bg-success-soft text-success-text",
 } as const;
 
 export function Alert({

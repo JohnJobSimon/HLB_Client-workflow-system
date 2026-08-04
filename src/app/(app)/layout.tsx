@@ -20,10 +20,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/clients", label: "Clients", icon: "clients" },
   ];
 
-  // Employees have no division-wide view and cannot delete or restore, so
-  // neither link is theirs to see.
+  // Employees have no division-wide view, cannot manage accounts, and cannot
+  // delete or restore, so none of these links are theirs to see. Each page
+  // 404s for them independently — hiding a link is not an access rule.
   if (canManage(user)) {
     navItems.push({ href: "/management", label: "Division overview", icon: "management" });
+    navItems.push({ href: "/employees", label: "Employees", icon: "employees" });
     navItems.push({ href: "/trash", label: "Trash", icon: "trash" });
   }
 
@@ -46,11 +48,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
             <span aria-hidden className="hidden h-5 w-px bg-border sm:block" />
 
-            {/* `lg`, not `md`: with icons the four links need ~500px, and at
-                768px the header only has ~300px left after the brand and the
-                user block — the first links silently scrolled out of view.
-                Below this width the nav gets its own row instead. */}
-            <div className="hidden min-w-0 lg:block">
+            {/* `xl`, not `lg`: this breakpoint has now been wrong twice, both
+                times because a nav item was added without re-measuring. With
+                icons, four links needed ~500px (which is why it moved from `md`
+                to `lg`); the fifth, "Employees", takes it to 622px. The header
+                keeps ~473px for the brand and the user block, so the inline nav
+                needs ~1095px of viewport — measured, not estimated. At `lg`
+                (1024px) it has 551px and "Trash" was silently cut off.
+                Below this width the nav gets its own full-width row, which is
+                the designed fallback and has plenty of room.
+                If a sixth item is ever added, measure again. */}
+            <div className="hidden min-w-0 xl:block">
               <NavLinks items={navItems} />
             </div>
           </div>
@@ -77,9 +85,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </div>
 
-        {/* On narrow screens the nav gets its own row rather than competing
-            with the brand and the user block for horizontal space. */}
-        <div className="border-t border-border-subtle px-4 py-2 lg:hidden">
+        {/* On narrower screens the nav gets its own row rather than competing
+            with the brand and the user block for horizontal space. Must stay
+            the mirror of the breakpoint above — if the two ever disagree the
+            nav is either duplicated or missing entirely. */}
+        <div className="border-t border-border-subtle px-4 py-2 xl:hidden">
           <NavLinks items={navItems} />
         </div>
       </header>

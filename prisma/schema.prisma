@@ -18,6 +18,15 @@ enum Role {
   manager
 }
 
+// Account lifecycle, distinct from role. "invited" means the auth account and
+// the invitation email exist but nobody has signed in yet; it flips to active
+// on first successful login, never by hand. Suspended blocks sign-in.
+enum EmployeeStatus {
+  invited
+  active
+  suspended
+}
+
 enum AssignmentStatus {
   active
   on_hold
@@ -74,13 +83,31 @@ model User {
   name       String
   role       Role
   divisionId String @map("division_id")
+  phone      String?
+
+  // Lifecycle, written by the employee management module. Defaulted to active
+  // in the migration so every user predating it keeps working.
+  status EmployeeStatus @default(invited)
+
+  // Who sent the invitation, and when. invitedBy is nullable and ON DELETE SET
+  // NULL — a manager leaving must not erase the record of who they hired.
+  invitedBy   String?   @map("invited_by")
+  invitedAt   DateTime? @map("invited_at")
+  lastLoginAt DateTime? @map("last_login_at")
 
   division    Division     @relation(fields: [divisionId], references: [id])
   assignments Assignment[]
 
+  inviter      User?  @relation("UserInvites", fields: [invitedBy], references: [id], onDelete: SetNull)
+  invitedUsers User[] @relation("UserInvites")
+
   createdAt DateTime @default(now())
+  // Removal is a soft delete: assignments.employee_id points here, so a hard
+  // delete would orphan or cascade away completed work. See the migration.
+  deletedAt DateTime? @map("deleted_at")
 
   @@index([divisionId])
+  @@index([status])
   @@map("users")
 }
 

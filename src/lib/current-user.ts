@@ -137,7 +137,33 @@ async function requireProfile(userId: string, tx?: Prisma.TransactionClient): Pr
     redirect("/login");
   }
 
+  // Suspending or removing an account bans it at Supabase, which stops new
+  // sign-ins and stops the refresh that keeps a session alive. It does not
+  // reach inside an access token that has already been minted — those stay
+  // valid until they expire. This check is what closes that gap: every page and
+  // every action goes through here, so the next thing a suspended user does
+  // lands on /login instead of their data.
+  //
+  // The lag worth knowing about: the profile is cached for up to 60s per server
+  // process (see above), so a suspension can take that long to bite on an
+  // already-open session. suspendEmployee clears the entry in its own process
+  // immediately; on another instance it waits out the TTL. The same 60s
+  // trade-off the proxy's token cache already documents, and RLS is unaffected
+  // either way — it re-derives role and division from the database every
+  // statement.
+  if (profile.status === "suspended" || profile.deletedAt) {
+    redirect("/login?error=suspended");
+  }
+
   return profile;
+}
+
+// Drops a cached profile so the next read comes from the database. Called by
+// the employee actions the moment they change somebody's status, which makes a
+// suspension immediate for anything served by this process rather than making
+// it wait out the TTL.
+export function forgetCachedProfile(userId: string): void {
+  profileCache.delete(userId);
 }
 
 export const getCurrentUser = cache(async (): Promise<User> => {

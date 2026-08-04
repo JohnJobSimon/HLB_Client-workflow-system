@@ -10,7 +10,7 @@
 // layout) and the real current page is the one that gets highlighted.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, LayoutDashboard, Trash2, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Contact, LayoutDashboard, Trash2, Users, type LucideIcon } from "lucide-react";
 
 // Items are built in the layout, which is a Server Component, so the icon
 // crosses the boundary as a *name*: props handed to a client component have to
@@ -20,6 +20,9 @@ const NAV_ICONS = {
   dashboard: LayoutDashboard,
   clients: Users,
   management: BarChart3,
+  // Deliberately not Users again: "Clients" already owns that shape, and two
+  // nav items with the same icon is worse than either having none.
+  employees: Contact,
   trash: Trash2,
 } satisfies Record<string, LucideIcon>;
 

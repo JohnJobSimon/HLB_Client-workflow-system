@@ -1297,3 +1297,144 @@ Storage), Prisma, Zod, deployed on Vercel. Full details in the brief.
      them needs the Vercel dashboard, which is outside what this session can
      reach. Both are already on the pre-production checklist earlier in this
      log; nothing new to track, just re-confirmed as still open.
+- [x] Employee management module (2026-08-04)
+  So the firm never opens the Supabase dashboard for ordinary staff changes.
+  Invite, resend, suspend, reactivate, reset password, remove — plus a searchable,
+  filterable, sortable list. Manager/supervisor only, scoped to their own division.
+
+  - **This is the first application code to hold the service_role key, and that
+    reverses a documented decision.** The README previously said "do not add
+    `SUPABASE_SERVICE_ROLE_KEY` to Vercel — no app code reads it". Creating a
+    login, sending an invitation and banning an account are exposed by Supabase
+    *only* to service_role, so there is no RLS-friendly alternative; the choice
+    was to add it or not build the feature. What contains it:
+    `src/lib/supabase/admin.ts` is the only module that reads the key, it is
+    guarded with `import "server-only"` (a client component importing it fails
+    the **build**, not at runtime), the variable has no `NEXT_PUBLIC_` prefix,
+    and nothing in that file makes an authorisation decision. README updated in
+    both env tables — the old text would have left the feature dead on deploy.
+  - **Every admin call is preceded by an RLS-filtered read of the target.**
+    `requireManagedEmployee()` is the gate: the policies decide whether the
+    caller can see that row at all, so a forged id from another division comes
+    back empty and the action 404s before any Supabase call. The app never
+    compares division ids in TypeScript. Writes to `users` still go through
+    `withAuth`, never the admin client.
+  - **Migration `20260804120000_employee_management`** adds
+    `EmployeeStatus` (invited/active/suspended), plus `status`, `phone`,
+    `invited_by` (FK to users, ON DELETE SET NULL — a manager leaving must not
+    erase who they hired), `invited_at`, `last_login_at`, `deleted_at`. `status`
+    defaults to `active` so every pre-existing user keeps working. Nothing
+    renamed or dropped, so the rollback rule holds.
+  - **`users` had SELECT policies only** — nothing in the app could write it.
+    Added `users_update_managers` (own division, in both USING and WITH CHECK,
+    so a manager can neither reach into another division nor move somebody out
+    of theirs). Deliberately **no INSERT policy** (rows are created by the sync
+    trigger as a consequence of an auth account existing) and **no DELETE
+    policy** (removal is a soft delete, which is an UPDATE).
+  - **The escalation guard is a trigger, not a policy.** The update policy
+    necessarily covers the caller's own row — a manager's row is in their own
+    division — which on its own would let them change their own role, division,
+    or status. A policy sees the old row or the new one, never both;
+    `enforce_user_self_edit_limits` sees both. Same shape as the assignment
+    soft-delete trigger from 20260727120000. `auth.uid()` is null for owner
+    connections, so seeds and the login recorder are unaffected.
+  - **The invite path needed its own check, and this is the subtle one.**
+    Creating an employee is not an INSERT the app performs — it is a consequence
+    of Supabase inserting into `auth.users`, and `handle_new_auth_user` is
+    SECURITY DEFINER, so **RLS is never consulted anywhere along that path**. A
+    tampered division field on the invite form would have placed an account in a
+    division the inviter has no rights over and no policy would have seen it. The
+    trigger now refuses unless the inviter exists, is a manager/supervisor, and
+    is in the division being invited into. Demonstrated: both refusals fire, with
+    a legitimate invite as the control.
+  - **First login flips invited → active** in `src/lib/account-status.ts`, called
+    from the login action. On the plain Prisma client for the same reason
+    `rate-limit.ts` is: routing it through RLS would mean giving `users` a
+    self-UPDATE policy, and a policy that lets a row edit itself is exactly the
+    shape that has to be reasoned about carefully for `role` and `division_id`.
+    A suspended account is never reactivated by signing in — the updateMany
+    matches `invited` only.
+  - **Suspension is enforced in three places, and testing showed which one
+    actually fires.** Assumed the app-level status check in `requireProfile`
+    would catch a live session; it does not, because Supabase's ban invalidates
+    the access token immediately and the *proxy* rejects the request first (bare
+    `/login`, no error param). The app check was therefore isolated in the test
+    by suspending in our column **without** banning — otherwise it could have
+    been dead code and every assertion would still have passed. It covers the
+    window where a token is still valid and the case where the Supabase call
+    failed and was logged but swallowed.
+  - **Known, asserted rather than hidden:** a session whose profile was cached in
+    that server process within the last 60s survives suspension until the entry
+    expires. `suspendEmployee` calls `forgetCachedProfile()`, which closes it in
+    the process that handled the click; another instance waits out the TTL. The
+    check script asserts this explicitly so the trade-off cannot change silently.
+  - **Removal is a soft delete**, because `assignments.employee_id` is a foreign
+    key here — a hard delete would orphan or cascade away completed work, which
+    an accounting firm has to keep. Refused outright while active assignments
+    exist, with the count in the message. Re-inviting a removed address
+    **restores the same row** (same id, so history still resolves) rather than
+    creating a duplicate, which the unique email would have rejected anyway.
+  - **Bug found by clicking through, not by the script: reactivate demoted
+    established users.** `lastLoginAt === null` looked like "never signed in",
+    but every account predating this migration has a null there while being
+    perfectly established — so suspending and restoring one would have marked it
+    `invited` and offered to resend an invitation it never had. `invited_at` is
+    only stamped when an invitation is actually issued, so the pair distinguishes
+    the three cases. Extracted to `src/lib/employee-status.ts` to be testable,
+    with the pre-migration cohort as an explicit regression assertion.
+  - **Bug found the same way: a failed invitation email reported a restore as a
+    failure.** The restore path brings the account back *before* sending, so a
+    send failure produced a red banner next to a colleague who was visibly back
+    on the list. `sendInvitationEmail` now returns a message instead of
+    redirecting, and each caller decides — a resend fails hard (nothing else
+    happened), a restore succeeds with the email problem named.
+  - **Third occurrence of the nav-clipping regression, and it was found by
+    measuring.** Adding "Employees" takes the nav to 622px; the header keeps
+    ~473px for the brand and user block, so the inline nav needs ~1095px. At `lg`
+    (1024px) it had 551px and **"Trash" was silently cut off**. Breakpoint moved
+    `lg` → `xl`, with the measurement written into the comment so the next person
+    adding an item knows the number rather than rediscovering it.
+  - **Rate limiting** on invites/resends (20 per manager per hour — protects the
+    sending domain's reputation as much as cost) and manager-initiated resets,
+    which share the *per-recipient* bucket with `/forgot-password` so this cannot
+    be used to get around that limit and flood a colleague's inbox.
+  - **Supabase's default SMTP is the real production risk here, confirmed by
+    hitting it.** It allows a few messages an hour; the second invite in a test
+    run failed with `over_email_send_rate_limit`. Handled with a named, actionable
+    message rather than "Something went wrong", and no orphan is left — Supabase
+    refuses before creating anything. README step 5 (a real SMTP provider) moves
+    from "should" to "must" now that invitations are the only way to onboard.
+  - **`scripts/check-employee-management.ts` — 36 checks, all pass**, at three
+    layers that fail independently: the policies and triggers via `withRLS()` as
+    five identities; the invite path via the admin API; and the pages plus the
+    real login action over HTTP. Controls throughout, because most assertions
+    here are "sees nothing" and a broken fixture looks identical: an employee
+    still sees their own row, still reaches `/dashboard`, a manager can still
+    edit their own phone (so the self-edit trigger is not just rejecting
+    everything), and a legitimate invite is created (so the two refusals are not
+    a broken `createUser`).
+  - **Verified in the browser as the test manager**, which is where both bugs
+    above came from: the per-row menu offers the right items per status and
+    **only View + password reset on your own row**; removing someone with active
+    work is refused with the exact count; suspend really bans at Supabase and
+    blocks sign-in; the invite dialog is a true modal (`:modal`) offering only
+    the manager's own division out of three; duplicate email is caught by name;
+    a SQL-injection-shaped `sort` param falls back safely; and another division's
+    id in the filter returns 0 rows — RLS narrows, never widens.
+  - **Regressions:** `check-rls-multi-user`, `check-trash`,
+    `check-employee-assignments`, `check-workload-drilldown`,
+    `check-assignment-schedule`, `check-auth-flow`, `check-rate-limits`,
+    `check-due-dates` (both zones) and `check-json-timestamps` all pass;
+    `next build` compiles and type-checks clean; no console errors. The only
+    server error in the log is the rate limit I triggered on purpose, logged in
+    full while the manager saw one sentence.
+  - **Worth recording about the tooling:** `document.documentElement.scrollWidth`
+    is *not* a valid horizontal-overflow test — it unions descendant scroll
+    containers and reported 889 on a 375px viewport that could not actually
+    scroll. `body.scrollWidth` and attempting `window.scrollTo` are the truth.
+    Earlier entries in this log used the unreliable measure.
+  - **Not done:** no in-app editing of a person's name/role/division after
+    invitation (deliberate — role and division are the two fields that decide
+    access, and changing them is a decision with more consequences than a text
+    edit); no audit trail of who suspended whom beyond the structured logs; no
+    bulk actions; supervisors and managers still have identical permissions.
